@@ -12,7 +12,7 @@ codebase (Compose Multiplatform).
 
 | Where | How |
 |---|---|
-| Android | Latest run of **Android build** under Actions → Artifacts → `emotional-chess-debug-apk`. Install the APK. |
+| Android | `emotional-chess-(version).apk` from the [latest release](../../releases/latest). Test builds: latest run of **Android build** under Actions → Artifacts → `emotional-chess-debug-apk`. |
 | Web | **https://l0gic0l.github.io/Emotional_Chess/** – published from `main` by the **Web app** workflow (Settings → Pages → Source: *GitHub Actions* must be set once). Works on PCs, Macs, iPhones and Android phones. |
 
 <p align="center">
@@ -160,6 +160,13 @@ After adding an emoji or symbol to any text, run `python3 tools/subset_web_fonts
 <DejaVuSans.ttf>` so the website's small fonts include it.
 
 GitHub Actions builds and tests the Android app and the website on every push (`.github/workflows/`).
+
+### Releasing
+
+Raise `versionCode` and `versionName` in `app/build.gradle.kts` and write what is new to
+`fastlane/metadata/android/en-US/changelogs/(versionCode).txt`. Once that is merged into `main`, the workflow Release
+tests, builds, signs and publishes it. Changes that leave the version alone release nothing. The secret `RELEASE_KEY`
+holds the signing key in Base64. Without it, or with another key than the latest release has, nothing is published.
 
 The move generator is checked against published perft counts, every mode has rule tests, the hint
 engine is tested on mates, free material and every mode, and two-phone play is tested end to end with

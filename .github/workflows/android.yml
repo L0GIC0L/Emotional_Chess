@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call: # by release.yml
 
 jobs:
   build:
@@ -24,10 +25,17 @@ jobs:
       - name: Desktop render check
         run: ./gradlew :app:desktopTest
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug
+      - name: Build APKs
+        run: ./gradlew assembleDebug assembleRelease
 
       - uses: actions/upload-artifact@v4
         with:
           name: emotional-chess-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      # Unsigned: release.yml signs it.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emotional-chess-release-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
