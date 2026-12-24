@@ -81,6 +81,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            // Android refuses an unsigned APK, so the build signs with the debug key. release.yml puts the real signature on releases.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

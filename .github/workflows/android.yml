@@ -28,14 +28,16 @@ jobs:
       - name: Build APKs
         run: ./gradlew assembleDebug assembleRelease
 
+      - name: Check that the release APK is signed
+        run: $(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: emotional-chess-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      # Unsigned: release.yml signs it.
       - uses: actions/upload-artifact@v4
         with:
           name: emotional-chess-release-apk
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
