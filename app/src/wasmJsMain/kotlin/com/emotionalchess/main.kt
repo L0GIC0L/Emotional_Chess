@@ -10,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.platform.Font
@@ -20,6 +19,8 @@ import com.emotionalchess.ui.BrowserStorage
 import com.emotionalchess.ui.EmotionalChessTheme
 import com.emotionalchess.ui.GameViewModel
 import com.emotionalchess.ui.JsonGameStore
+import com.emotionalchess.ui.LocalBackdrop
+import com.emotionalchess.ui.LookModel
 import com.emotionalchess.ui.WebFonts
 import com.emotionalchess.net.PeerJsLink
 import kotlinx.browser.document
@@ -50,6 +51,7 @@ private fun clearHash(): Unit = js("history.replaceState(null, '', window.locati
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     val game = GameViewModel(JsonGameStore(BrowserStorage("emotional-chess-game")), linkFactory = { PeerJsLink() })
+    val look = LookModel(BrowserStorage("emotional-chess-look"))
     val joinCode = invitationCode()
     // Following an invitation replaces whatever game was open, unless this page is already in that room.
     joinCode?.let(game::acceptInvitation)
@@ -64,7 +66,8 @@ fun main() {
             runCatching { fonts.preload(FontFamily(Font("DejaVuSansSymbols", fetchBytes("fonts/symbols.ttf")))) }
             ready = true
         }
-        if (ready) EmotionalChessTheme { App(game, joinCode) }
-        else Box(Modifier.fillMaxSize().background(Color(0xFF140E1B)))
+        EmotionalChessTheme(look.prefs) {
+            if (ready) App(game, look, joinCode) else Box(Modifier.fillMaxSize().background(LocalBackdrop.current))
+        }
     }
 }

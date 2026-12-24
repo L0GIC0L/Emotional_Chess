@@ -1,5 +1,6 @@
 package com.emotionalchess.ui
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.FontFamily
@@ -40,10 +41,10 @@ class FileStorage(private val file: File) : TextStorage {
 }
 
 /** %APPDATA%\EmotionalChess on Windows, ~/.emotionalchess elsewhere. */
-fun saveFile(): File {
+fun saveFile(name: String): File {
     val appData = System.getenv("APPDATA")
     val dir = if (appData != null) File(appData, "EmotionalChess") else File(System.getProperty("user.home"), ".emotionalchess")
-    return File(dir, "game.json")
+    return File(dir, name)
 }
 
 actual val linkStyle: LinkStyle = LinkStyle.NONE
@@ -51,3 +52,11 @@ actual val linkStyle: LinkStyle = LinkStyle.NONE
 actual fun joinLink(code: String): String? = null
 
 actual fun shareText(text: String): String? = null
+
+actual val hasWallpaperColors: Boolean = false
+
+@Composable
+actual fun wallpaperScheme(dark: Boolean): ColorScheme? = null
+
+@Composable
+actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) = Unit

@@ -3,6 +3,7 @@ package com.emotionalchess
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import com.emotionalchess.ui.LookModel
 import org.jetbrains.skia.Image
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -22,7 +23,8 @@ private fun appIcon(): BitmapPainter? = runCatching {
 }.getOrNull()
 
 fun main() = application {
-    val game = remember { GameViewModel(JsonGameStore(FileStorage(saveFile()))) }
+    val game = remember { GameViewModel(JsonGameStore(FileStorage(saveFile("game.json")))) }
+    val look = remember { LookModel(FileStorage(saveFile("look.json"))) }
     val icon = remember { appIcon() }
     Window(
         onCloseRequest = { game.close(); exitApplication() },
@@ -31,6 +33,6 @@ fun main() = application {
         state = rememberWindowState(size = DpSize(1180.dp, 820.dp)),
     ) {
         window.minimumSize = java.awt.Dimension(420, 640)
-        EmotionalChessTheme { App(game) }
+        EmotionalChessTheme(look.prefs) { App(game, look) }
     }
 }

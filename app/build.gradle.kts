@@ -62,6 +62,7 @@ kotlin {
         desktopTest.dependencies {
             implementation("junit:junit:4.13.2")
             implementation(compose.desktop.currentOs)
+            implementation(compose.desktop.uiTestJUnit4)
         }
     }
 }

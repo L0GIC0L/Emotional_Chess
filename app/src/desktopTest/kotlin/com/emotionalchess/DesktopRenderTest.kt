@@ -6,11 +6,14 @@ import com.emotionalchess.engine.GameState
 import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.ui.App
+import com.emotionalchess.ui.AppColors
 import com.emotionalchess.ui.EmotionalChessTheme
 import com.emotionalchess.ui.GameStore
 import com.emotionalchess.ui.GameViewModel
 import com.emotionalchess.ui.LinkSave
 import com.emotionalchess.ui.SaveData
+import com.emotionalchess.ui.ThemeMode
+import com.emotionalchess.ui.UiPrefs
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.EncodedImageFormat
 import org.junit.Assert.assertTrue
@@ -29,8 +32,9 @@ class DesktopRenderTest {
         uiContext = Dispatchers.Unconfined,
     )
 
-    private fun shot(name: String, width: Int, height: Int, game: GameViewModel) {
-        val scene = ImageComposeScene(width, height, Density(1f)) { EmotionalChessTheme { App(game) } }
+    private fun shot(name: String, width: Int, height: Int, game: GameViewModel, prefs: UiPrefs = UiPrefs(theme = ThemeMode.LIGHT)) {
+        val look = testLook(prefs)
+        val scene = ImageComposeScene(width, height, Density(1f)) { EmotionalChessTheme(look.prefs) { App(game, look) } }
         // A few frames so animations and fonts settle.
         var image = scene.render(0)
         for (t in 1..20) image = scene.render(t * 50_000_000L)
@@ -56,6 +60,10 @@ class DesktopRenderTest {
     @Test fun newGame() = shot("new-game", 1180, 820, vm(null))
 
     @Test fun wideGame() = shot("game-wide", 1180, 820, vm(midGame()).also { it.onSquareTapped(sq("d5")) })
+
+    @Test fun wideGameDark() = shot("game-wide-dark", 1180, 820, vm(midGame()).also { it.onSquareTapped(sq("d5")) }, UiPrefs(theme = ThemeMode.DARK))
+
+    @Test fun wideGameCandlelight() = shot("game-wide-candlelight", 1180, 820, vm(midGame()).also { it.onSquareTapped(sq("d5")) }, UiPrefs(colors = AppColors.CANDLELIGHT))
 
     @Test fun narrowGame() = shot("game-narrow", 440, 900, vm(midGame()))
 }

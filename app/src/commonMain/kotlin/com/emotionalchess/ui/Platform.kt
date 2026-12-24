@@ -1,5 +1,6 @@
 package com.emotionalchess.ui
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.font.FontFamily
 
@@ -40,3 +41,13 @@ expect fun shareText(text: String): String?
 
 /** How long a hint may think. A browser has a single thread, so it thinks for less there. */
 expect val hintBudgetMs: Long
+
+/** The colors Android makes from the wallpaper, or null where there are none. */
+@Composable
+expect fun wallpaperScheme(dark: Boolean): ColorScheme?
+
+expect val hasWallpaperColors: Boolean
+
+/** Android's back gesture; the other platforms only have the arrow on the screen. */
+@Composable
+expect fun BackHandler(enabled: Boolean = true, onBack: () -> Unit)

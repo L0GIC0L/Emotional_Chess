@@ -3,6 +3,7 @@ package com.emotionalchess.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,6 +13,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,12 +40,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,9 +55,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +76,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,24 +104,34 @@ import com.emotionalchess.engine.Mood
 import com.emotionalchess.engine.Move
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.engine.Side
+import com.emotionalchess.ui.settings.SettingsScreen
 
 @Composable
-fun App(vm: GameViewModel, joinCode: String? = null) {
-    Box(Modifier.fillMaxSize().background(BackdropBrush)) {
+fun App(vm: GameViewModel, look: LookModel, joinCode: String? = null) {
+    var settings by rememberSaveable { mutableStateOf(false) }
+    val motion = LocalMotion.current
+    val screens = rememberSaveableStateHolder()
+    val game = vm.game
+    // What was typed for a new game is kept while Settings is open, and forgotten once a game starts.
+    LaunchedEffect(game != null) { if (game != null) screens.removeState(0) }
+    Box(Modifier.fillMaxSize().background(LocalBackdrop.current)) {
         val screen = when {
+            settings -> 3
             vm.game != null -> 2
             vm.online != null -> 1
             else -> 0
         }
-        Crossfade(targetState = screen, animationSpec = tween(400), label = "screen") { which ->
-            val game = vm.game
-            when {
-                which == 2 && game != null -> GameScreen(vm, game)
-                which == 1 && vm.online != null -> LobbyScreen(vm)
-                else -> NewGameScreen(
-                    onStart = vm::newGame, onHost = vm::hostGame, onJoin = vm::joinGame,
-                    twoPhonesAvailable = vm.canLink, joinCode = joinCode,
-                )
+        Crossfade(targetState = screen, animationSpec = tween(motion.ms(400)), label = "screen") { which ->
+            screens.SaveableStateProvider(which) {
+                when {
+                    which == 3 -> SettingsScreen(look.prefs, look::change) { settings = false }
+                    which == 2 && game != null -> GameScreen(vm, game, onSettings = { settings = true })
+                    which == 1 && vm.online != null -> LobbyScreen(vm)
+                    which == 0 -> NewGameScreen(
+                        onStart = vm::newGame, onHost = vm::hostGame, onJoin = vm::joinGame,
+                        twoPhonesAvailable = vm.canLink, joinCode = joinCode, onSettings = { settings = true },
+                    )
+                }
             }
         }
     }
@@ -137,6 +148,7 @@ fun NewGameScreen(
     twoPhonesAvailable: Boolean = true,
     /** Online: a room code from an invitation link. */
     joinCode: String? = null,
+    onSettings: () -> Unit = {},
 ) {
     var mode by rememberSaveable { mutableStateOf(Mode.STANDARD) }
     var white by rememberSaveable { mutableStateOf("") }
@@ -160,8 +172,10 @@ fun NewGameScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Spacer(Modifier.height(4.dp))
-            HeroPieces()
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                HeroPieces()
+                IconButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Icons.Default.Settings, "Settings") }
+            }
             Text("Emotional Chess", style = MaterialTheme.typography.displayMedium, textAlign = TextAlign.Center)
             Text(
                 "Chess for a real board and a real friend.\nPlain, strange, or full of feelings.",
@@ -190,7 +204,7 @@ fun NewGameScreen(
                     myName, { myName = it },
                     label = { Text("Your name") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = corner(16.dp),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -199,7 +213,7 @@ fun NewGameScreen(
                         code, { code = it.uppercase().filter(Char::isLetterOrDigit).take(8) },
                         label = { Text("Room code – to join a friend's game") },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = corner(16.dp),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -209,7 +223,8 @@ fun NewGameScreen(
             }
             for (group in ModeGroup.entries) {
                 SectionLabel(group.title)
-                for (m in Mode.entries.filter { it.group == group }) ModeRow(m, mode == m) { mode = m }
+                val modes = Mode.entries.filter { it.group == group }
+                Stack(modes) { i, m -> ModeRow(m, mode == m, i, modes.size) { mode = m } }
             }
             if (!(twoPhones && twoPhonesAvailable)) {
                 SectionLabel("Players")
@@ -225,7 +240,7 @@ fun NewGameScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (twoPhones && twoPhonesAvailable) {
-                GlowButton("Host · ${mode.emoji} ${mode.title}") { nearby.run { onHost(mode, myName.trim(), hints, mySide) } }
+                StartButton("Host · ${mode.emoji} ${mode.title}") { nearby.run { onHost(mode, myName.trim(), hints, mySide) } }
                 Spacer(Modifier.height(8.dp))
                 if (onlineStyle) {
                     OutlinedButton(
@@ -239,7 +254,7 @@ fun NewGameScreen(
                     }
                 }
             } else {
-                GlowButton("Begin · ${mode.emoji} ${mode.title}") { onStart(mode, white.trim(), black.trim(), hints) }
+                StartButton("Begin · ${mode.emoji} ${mode.title}") { onStart(mode, white.trim(), black.trim(), hints) }
             }
             TextButton(onClick = { showRules = true }) {
                 Icon(AppIcons.MenuBook, null)
@@ -251,39 +266,17 @@ fun NewGameScreen(
     if (showRules) RulesSheet(mode) { showRules = false }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> Choice(options: List<Pair<T, String>>, value: T, onChange: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, (v, label) ->
-            SegmentedButton(
-                selected = value == v,
-                onClick = { onChange(v) },
-                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-            ) { Text(label, maxLines = 1) }
-        }
-    }
-}
+private fun <T> Choice(options: List<Pair<T, String>>, value: T, onChange: (T) -> Unit) =
+    ConnectedChoice(options.map { it.second }, options.indexOfFirst { it.first == value }) { onChange(options[it].first) }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HintChoice(value: Int, onChange: (Int) -> Unit) {
-    val options = listOf(0 to "Off", 3 to "3 each", -1 to "Unlimited")
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, (v, label) ->
-            SegmentedButton(
-                selected = value == v,
-                onClick = { onChange(v) },
-                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-            ) { Text(label) }
-        }
-    }
-}
+private fun HintChoice(value: Int, onChange: (Int) -> Unit) = Choice(listOf(0 to "Off", 3 to "3 each", -1 to "Unlimited"), value, onChange)
 
 /** A little board fragment with three pieces wearing their feelings. */
 @Composable
 private fun HeroPieces() {
-    Row(Modifier.clip(RoundedCornerShape(16.dp))) {
+    Row(Modifier.clip(corner(16.dp))) {
         HeroTile(Kind.KNIGHT, Side.BLACK, Mood.PSYCHOPATH, light = true)
         HeroTile(Kind.QUEEN, Side.WHITE, Mood.DEVASTATED, light = false)
         HeroTile(Kind.BISHOP, Side.BLACK, Mood.GUILTY, light = true)
@@ -292,7 +285,7 @@ private fun HeroPieces() {
 
 @Composable
 private fun HeroTile(kind: Kind, side: Side, mood: Mood, light: Boolean) {
-    Box(Modifier.size(76.dp).background(if (light) LightSquare else DarkSquare), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(76.dp).background(if (light) LocalBoardColors.current.light else LocalBoardColors.current.dark), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .size(64.dp)
@@ -321,15 +314,18 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun ModeRow(mode: Mode, selected: Boolean, onClick: () -> Unit) {
+private fun ModeRow(mode: Mode, selected: Boolean, index: Int, count: Int, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val border by animateColorAsState(if (selected) scheme.primary else scheme.outlineVariant, label = "border")
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val container by animateColorAsState(if (selected) scheme.primaryContainer else scheme.surfaceContainer, LocalMotion.current.fade(), label = "container")
+    val muted = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = if (selected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceContainer,
-        contentColor = scheme.onSurface,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, border),
+        interactionSource = interaction,
+        shape = stackShape(index, count, pressed),
+        color = container,
+        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -337,7 +333,7 @@ private fun ModeRow(mode: Mode, selected: Boolean, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(mode.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(mode.tagline, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text(mode.tagline, style = MaterialTheme.typography.bodySmall, color = muted)
             }
             RadioButton(selected = selected, onClick = onClick)
         }
@@ -352,26 +348,24 @@ private fun PlayerField(value: String, onChange: (String) -> Unit, side: Side, i
         placeholder = { Text(side.label) },
         leadingIcon = { SideDot(side, 18.dp) },
         singleLine = true,
-        shape = RoundedCornerShape(16.dp),
+        shape = corner(16.dp),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ime),
         modifier = Modifier.fillMaxWidth(),
     )
 }
 
+/** The one thing to do next. It gets squarer and smaller while pressed. */
 @Composable
-private fun GlowButton(text: String, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(58.dp)
-            .clip(CircleShape)
-            .background(Brush.horizontalGradient(listOf(scheme.primary, Color(0xFFB57BFF))))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = scheme.onPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    }
+private fun StartButton(text: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val rounding by animateDpAsState(if (pressed) 16.dp else 29.dp, LocalMotion.current.fast(), label = "rounding")
+    Button(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = corner(rounding.coerceAtLeast(0.dp)),
+        modifier = Modifier.fillMaxWidth().height(58.dp).pressScale(interaction, 0.97f),
+    ) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -388,7 +382,7 @@ fun SideDot(side: Side, size: Dp) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GameScreen(vm: GameViewModel, game: GameState) {
+fun GameScreen(vm: GameViewModel, game: GameState, onSettings: () -> Unit = {}) {
     var menu by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
     var confirmNew by remember { mutableStateOf(false) }
@@ -458,6 +452,11 @@ fun GameScreen(vm: GameViewModel, game: GameState) {
                                 text = { Text("New game") },
                                 leadingIcon = { Icon(Icons.Default.Refresh, null) },
                                 onClick = { menu = false; confirmNew = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                leadingIcon = { Icon(Icons.Default.Settings, null) },
+                                onClick = { menu = false; onSettings() },
                             )
                         }
                     }
@@ -579,9 +578,9 @@ private fun PlayerBar(game: GameState, side: Side, modifier: Modifier = Modifier
         modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(corner(14.dp))
             .background(bg)
-            .border(1.dp, edge, RoundedCornerShape(14.dp))
+            .border(1.dp, edge, corner(14.dp))
             .padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -602,15 +601,15 @@ private fun PlayerBar(game: GameState, side: Side, modifier: Modifier = Modifier
             val n = game.board.count { it?.side == side && it.mood == mood }
             if (n > 0) {
                 Spacer(Modifier.width(6.dp))
-                Text("${moodEmoji(mood, game.mode)}$n", style = MaterialTheme.typography.labelLarge, color = moodColor(mood)!!)
+                Text("${moodEmoji(mood, game.mode)}$n", style = MaterialTheme.typography.labelLarge, color = moodInk(mood)!!)
             }
         }
         Spacer(Modifier.weight(1f))
         if (taken.isNotEmpty()) {
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(LightSquare.copy(alpha = 0.92f))
+                    .clip(corner(10.dp))
+                    .background(LocalBoardColors.current.light.copy(alpha = 0.92f))
                     .padding(horizontal = 4.dp, vertical = 1.dp),
                 horizontalArrangement = Arrangement.spacedBy((-8).dp),
             ) {
@@ -640,6 +639,7 @@ private fun StatusBanner(vm: GameViewModel, game: GameState) {
     val result = game.result
     val hint = vm.hint
     val online = vm.online
+    val motion = LocalMotion.current
     val mine = vm.myTurn(game)
     val status = when {
         result != null -> Status(
@@ -685,16 +685,16 @@ private fun StatusBanner(vm: GameViewModel, game: GameState) {
             AnimatedContent(
                 targetState = status,
                 contentKey = { it.emoji + it.title },
-                transitionSpec = { (fadeIn(tween(250)) + slideInVertically { it / 4 }) togetherWith fadeOut(tween(150)) },
+                transitionSpec = { (fadeIn(motion.fade()) + slideInVertically(motion.normal()) { it / 4 }) togetherWith fadeOut(motion.fade()) },
                 label = "status",
                 modifier = Modifier.weight(1f),
             ) { st ->
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(corner(18.dp))
                         .background(Brush.horizontalGradient(listOf(st.tone.copy(alpha = 0.3f), st.tone.copy(alpha = 0.06f))))
-                        .border(1.dp, st.tone.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                        .border(1.dp, st.tone.copy(alpha = 0.55f), corner(18.dp))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -804,7 +804,7 @@ private fun PieceCard(vm: GameViewModel, game: GameState) {
                 ) {
                     Text(moodEmoji(m, game.mode), fontSize = 14.sp)
                     Spacer(Modifier.width(4.dp))
-                    Text(Rules.moodLabel(m, game.mode), style = MaterialTheme.typography.labelMedium, color = moodColor(m)!!)
+                    Text(Rules.moodLabel(m, game.mode), style = MaterialTheme.typography.labelMedium, color = moodInk(m)!!)
                 }
             }
         }
@@ -814,9 +814,9 @@ private fun PieceCard(vm: GameViewModel, game: GameState) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(corner(18.dp))
             .background(scheme.surfaceContainer)
-            .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .border(1.dp, accent.copy(alpha = 0.6f), corner(18.dp))
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -824,8 +824,8 @@ private fun PieceCard(vm: GameViewModel, game: GameState) {
         Box(
             Modifier
                 .size(52.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (light) LightSquare else DarkSquare),
+                .clip(corner(12.dp))
+                .background(if (light) LocalBoardColors.current.light else LocalBoardColors.current.dark),
             contentAlignment = Alignment.Center,
         ) { PieceImage(p.kind, p.side, Modifier.size(46.dp)) }
         Spacer(Modifier.width(12.dp))
@@ -842,7 +842,7 @@ private fun PieceCard(vm: GameViewModel, game: GameState) {
                     "${moodEmoji(p.mood, game.mode)} ${Rules.moodLabel(p.mood, game.mode)}$extra",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = moodColor(p.mood) ?: scheme.onSurface,
+                    color = moodInk(p.mood) ?: scheme.onSurface,
                 )
                 Text(Rules.moodDescription(p.mood, game.mode), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             } else if (p.perks.isEmpty()) {
@@ -884,7 +884,7 @@ private fun MoveLog(game: GameState, modifier: Modifier) {
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(corner(18.dp))
             .background(scheme.surfaceContainerLow.copy(alpha = 0.8f))
             .padding(start = 14.dp, end = 14.dp, top = 10.dp),
     ) {
@@ -935,8 +935,8 @@ fun PieceTile(kind: Kind, side: Side, size: Dp, modifier: Modifier = Modifier) {
     Box(
         Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.2f))
-            .background(LightSquare)
+            .clip(corner(size * 0.2f))
+            .background(LocalBoardColors.current.light)
             .then(modifier),
         contentAlignment = Alignment.Center,
     ) { PieceImage(kind, side, Modifier.size(size * 0.88f)) }
@@ -948,7 +948,7 @@ fun PieceTile(kind: Kind, side: Side, size: Dp, modifier: Modifier = Modifier) {
 fun ReportCard(game: GameState, onNewGame: () -> Unit, onUndo: (() -> Unit)?, onViewBoard: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val result = game.result ?: return
-    Surface(shape = RoundedCornerShape(28.dp), color = scheme.surfaceContainerHigh) {
+    Surface(shape = corner(28.dp), color = scheme.surfaceContainerHigh) {
         Column(
             Modifier
                 .background(Brush.radialGradient(listOf(scheme.tertiary.copy(alpha = 0.22f), Color.Transparent), radius = 800f))
@@ -974,7 +974,7 @@ fun ReportCard(game: GameState, onNewGame: () -> Unit, onUndo: (() -> Unit)?, on
                     Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(corner(16.dp))
                         .background(scheme.surfaceContainer)
                         .padding(12.dp)
                 ) {
@@ -1032,9 +1032,9 @@ fun PerkCard(game: GameState, suggested: Perk?, onPick: (Perk) -> Unit, onHint: 
     val at = game.pendingPerk ?: return
     val p = game.board[at] ?: return
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = corner(28.dp),
         color = scheme.surfaceContainerHigh,
-        modifier = Modifier.border(1.dp, scheme.tertiary.copy(alpha = 0.7f), RoundedCornerShape(28.dp)),
+        modifier = Modifier.border(1.dp, scheme.tertiary.copy(alpha = 0.7f), corner(28.dp)),
     ) {
         Column(
             Modifier
@@ -1054,7 +1054,7 @@ fun PerkCard(game: GameState, suggested: Perk?, onPick: (Perk) -> Unit, onHint: 
                 val best = perk == suggested
                 Surface(
                     onClick = { onPick(perk) },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = corner(18.dp),
                     color = scheme.surfaceContainer,
                     contentColor = scheme.onSurface,
                     border = BorderStroke(if (best) 2.dp else 1.dp, if (best) scheme.tertiary else scheme.outlineVariant),

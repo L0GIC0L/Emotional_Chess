@@ -2,9 +2,7 @@ package com.emotionalchess.ui
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -83,7 +80,7 @@ fun LobbyScreen(vm: GameViewModel) {
                 for (e in o.found) {
                     Surface(
                         onClick = { vm.connectTo(e) },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = corner(18.dp),
                         color = scheme.surfaceContainer,
                         contentColor = scheme.onSurface,
                         border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.6f)),
@@ -154,9 +151,7 @@ private fun PairingCode(code: String, caption: String) {
 @Composable
 private fun Radar(modifier: Modifier, emoji: String) {
     val colour = MaterialTheme.colorScheme.primary
-    val t by rememberInfiniteTransition(label = "radar").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "radar",
-    )
+    val t by decorativeLoop(0f, 1f, still = 0.3f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart))
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             for (i in 0 until 3) {

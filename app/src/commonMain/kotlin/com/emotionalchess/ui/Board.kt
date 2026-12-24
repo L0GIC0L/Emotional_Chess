@@ -5,9 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +76,7 @@ fun PieceImage(kind: Kind, side: Side, modifier: Modifier = Modifier, tint: Colo
     )
 }
 
+/** How long a piece takes to its next square. */
 private const val SLIDE_MS = 260
 
 /**
@@ -104,10 +102,9 @@ fun ChessBoard(
     val absolvable = Rules.legalAbsolutions(game).toSet()
     val last = game.lastMove
     val measurer = rememberTextMeasurer()
+    val colors = LocalBoardColors.current
 
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.45f, 1f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "pulse",
-    )
+    val pulse by decorativeLoop(0.45f, 1f, still = 1f, infiniteRepeatable(tween(850), RepeatMode.Reverse))
 
     fun col(sq: Int) = if (flipped) 7 - Rules.file(sq) else Rules.file(sq)
     fun row(sq: Int) = if (flipped) Rules.rank(sq) else 7 - Rules.rank(sq)
@@ -125,8 +122,8 @@ fun ChessBoard(
     BoxWithConstraints(
         modifier
             .aspectRatio(1f)
-            .shadow(18.dp, RoundedCornerShape(14.dp), ambientColor = scheme.primary, spotColor = Color.Black)
-            .clip(RoundedCornerShape(14.dp))
+            .shadow(18.dp, corner(14.dp), ambientColor = scheme.primary, spotColor = Color.Black)
+            .clip(corner(14.dp))
     ) {
         val cell = maxWidth / 8
 
@@ -137,10 +134,10 @@ fun ChessBoard(
                 val light = (Rules.file(sq) + Rules.rank(sq)) % 2 == 1
                 val lastMove = last != null && (sq == last.from || sq == last.to)
                 val colour = when {
-                    lastMove && light -> LastMoveLight
-                    lastMove -> LastMoveDark
-                    light -> LightSquare
-                    else -> DarkSquare
+                    lastMove && light -> colors.lastMoveLight
+                    lastMove -> colors.lastMoveDark
+                    light -> colors.light
+                    else -> colors.dark
                 }
                 drawRect(colour, tl, Size(c, c))
                 // The goal squares of King of the Hill and Racing Kings.
@@ -149,11 +146,11 @@ fun ChessBoard(
                     val w = c * 0.05f
                     drawRect(Color(0xCCFFB02E), tl + Offset(w / 2, w / 2), Size(c - w, c - w), style = Stroke(w))
                 }
-                if (sq == selected) drawRect(scheme.primary.copy(alpha = 0.5f), tl, Size(c, c))
+                if (sq == selected) drawRect(colors.selected.copy(alpha = 0.5f), tl, Size(c, c))
                 if (sq in absolvable) {
                     drawRect(
                         Brush.radialGradient(
-                            listOf(scheme.tertiary.copy(alpha = 0.75f * pulse), Color.Transparent),
+                            listOf(colors.hint.copy(alpha = 0.75f * pulse), Color.Transparent),
                             center = tl + Offset(c / 2, c / 2), radius = c * 0.75f,
                         ),
                         tl, Size(c, c),
@@ -186,7 +183,7 @@ fun ChessBoard(
             }
             if (hintHeal != null) {
                 val tl = Offset(col(hintHeal) * c, row(hintHeal) * c)
-                drawCircle(scheme.tertiary.copy(alpha = 0.9f), c * 0.47f, tl + Offset(c / 2, c / 2), style = Stroke(c * 0.07f))
+                drawCircle(colors.hint.copy(alpha = 0.9f), c * 0.47f, tl + Offset(c / 2, c / 2), style = Stroke(c * 0.07f))
             }
             // Coordinates along the left and bottom edges.
             val labelStyle = TextStyle(fontSize = (c * 0.2f).toSp(), fontWeight = FontWeight.Bold)
@@ -195,7 +192,7 @@ fun ChessBoard(
                 val rankLight = (Rules.file(rankSq) + Rules.rank(rankSq)) % 2 == 1
                 drawText(
                     measurer, "${Rules.rank(rankSq) + 1}", Offset(c * 0.06f, i * c + c * 0.01f),
-                    labelStyle.copy(color = if (rankLight) DarkSquare else LightSquare),
+                    labelStyle.copy(color = if (rankLight) colors.dark else colors.light),
                 )
                 val fileSq = Rules.sq(if (flipped) 7 - i else i, if (flipped) 7 else 0)
                 val fileLight = (Rules.file(fileSq) + Rules.rank(fileSq)) % 2 == 1
@@ -203,7 +200,7 @@ fun ChessBoard(
                 val w = measurer.measure(text, labelStyle).size.width
                 drawText(
                     measurer, text, Offset(i * c + c - w - c * 0.06f, 7 * c + c * 0.7f),
-                    labelStyle.copy(color = if (fileLight) DarkSquare else LightSquare),
+                    labelStyle.copy(color = if (fileLight) colors.dark else colors.light),
                 )
             }
         }
@@ -225,14 +222,14 @@ fun ChessBoard(
             }
         }
 
-        game.explosion?.let { at -> key("boom", game.log.size) { Explosion(cell * (col(at) - 1), cell * (row(at) - 1), cell * 3) } }
+        if (LocalMotion.current.decorative) game.explosion?.let { at -> key("boom", game.log.size) { Explosion(cell * (col(at) - 1), cell * (row(at) - 1), cell * 3) } }
 
         if (hintMove != null) {
             Canvas(Modifier.fillMaxSize().zIndex(2f)) {
                 val c = size.width / 8
                 val from = Offset(col(hintMove.from) * c + c / 2, row(hintMove.from) * c + c / 2)
                 val to = Offset(col(hintMove.to) * c + c / 2, row(hintMove.to) * c + c / 2)
-                drawArrow(from, to, c, scheme.tertiary.copy(alpha = 0.85f))
+                drawArrow(from, to, c, colors.hint.copy(alpha = 0.85f))
             }
         }
 
@@ -261,8 +258,9 @@ fun ChessBoard(
 
 @Composable
 private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: Boolean) {
-    val ax = animateDpAsState(x, tween(SLIDE_MS, easing = FastOutSlowInEasing), label = "x")
-    val ay = animateDpAsState(y, tween(SLIDE_MS, easing = FastOutSlowInEasing), label = "y")
+    val slide = LocalMotion.current.ms(SLIDE_MS)
+    val ax = animateDpAsState(x, tween(slide, easing = FastOutSlowInEasing), label = "x")
+    val ay = animateDpAsState(y, tween(slide, easing = FastOutSlowInEasing), label = "y")
     val glow by animateColorAsState(moodColor(piece.mood) ?: Color.Transparent, tween(500), label = "glow")
 
     Box(
@@ -279,18 +277,14 @@ private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: 
             Mood.DEVASTATED -> MoodGlow(glow) { 0.85f }
             Mood.INFECTED -> MoodGlow(glow) { 0.9f }
             Mood.PSYCHOPATH -> {
-                val beat = rememberInfiniteTransition(label = "beat").animateFloat(
-                    0.55f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "beat",
-                )
+                val beat = decorativeLoop(0.55f, 1f, still = 0.9f, infiniteRepeatable(tween(700), RepeatMode.Reverse))
                 MoodGlow(glow) { beat.value }
             }
             else -> Unit
         }
 
         val shiver: State<Float> = if (piece.mood == Mood.DEVASTATED) {
-            rememberInfiniteTransition(label = "shiver").animateFloat(
-                -3.5f, 3.5f, infiniteRepeatable(tween(140), RepeatMode.Reverse), label = "shiver",
-            )
+            decorativeLoop(-3.5f, 3.5f, still = 0f, infiniteRepeatable(tween(140), RepeatMode.Reverse))
         } else NoShiver
 
         PieceImage(
@@ -334,7 +328,7 @@ private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: 
                 lineHeight = (cell.value * 0.2f).sp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .background(Color(0xCC1A1022), RoundedCornerShape(cell * 0.1f))
+                    .background(Color(0xCC1A1022), corner(cell * 0.1f))
                     .padding(horizontal = cell * 0.02f),
             )
         }
@@ -364,7 +358,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawArrow(from: Off
 @Composable
 private fun Explosion(x: Dp, y: Dp, size: Dp) {
     val t = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { t.animateTo(1f, tween(700)) }
+    val motion = LocalMotion.current
+    LaunchedEffect(Unit) { t.animateTo(1f, tween(motion.ms(700))) }
     Canvas(Modifier.offset(x, y).size(size).zIndex(3f)) {
         val p = t.value
         if (p >= 1f) return@Canvas
@@ -405,7 +400,8 @@ private fun MoodGlow(color: Color, strength: () -> Float) {
 @Composable
 private fun Ghost(piece: Piece, x: Dp, y: Dp, cell: Dp) {
     val t = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { t.animateTo(1f, tween(420, delayMillis = SLIDE_MS / 2)) }
+    val motion = LocalMotion.current
+    LaunchedEffect(Unit) { t.animateTo(1f, tween(motion.ms(420), delayMillis = motion.ms(SLIDE_MS / 2))) }
     PieceImage(
         piece.kind, piece.side,
         Modifier
