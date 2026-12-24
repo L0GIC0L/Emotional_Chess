@@ -1,0 +1,1 @@
+The first release: chess on a real board with eleven modes, hints, and two phones in the same room or one. Uninstall an older test build first.
