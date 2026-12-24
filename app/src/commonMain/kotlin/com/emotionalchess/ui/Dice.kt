@@ -4,11 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +56,7 @@ import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Rules
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-private const val TUMBLE_MS = 1150L
+private const val TUMBLE_MS = 1150
 
 private val PIPS = mapOf(
     1 to listOf(0.5f to 0.5f),
@@ -104,6 +99,8 @@ fun DiceDialog(game: GameState, reveal: RollReveal?, onRoll: (Int?) -> Unit, onD
 @Composable
 fun DiceCard(game: GameState, reveal: RollReveal?, onRoll: (Int?) -> Unit, onDone: () -> Unit) {
     val haptics = rememberHaptics()
+    val motion = LocalMotion.current
+    val tumble = motion.ms(TUMBLE_MS)
     var landed by remember(reveal) { mutableStateOf(reveal != null && !reveal.animated) }
     var face by remember(reveal) { mutableIntStateOf(reveal?.roll ?: 6) }
     val spin = remember(reveal) { Animatable(0f) }
@@ -112,35 +109,33 @@ fun DiceCard(game: GameState, reveal: RollReveal?, onRoll: (Int?) -> Unit, onDon
     LaunchedEffect(reveal) {
         if (reveal == null) return@LaunchedEffect
         if (reveal.animated) {
-            launch { spin.animateTo(1080f, tween(TUMBLE_MS.toInt(), easing = FastOutSlowInEasing)) }
+            launch { spin.animateTo(1080f, tween(tumble, easing = FastOutSlowInEasing)) }
             // Flicker through faces, slowing down like a real die, then settle on the roll.
             var pause = 45L
             var elapsed = 0L
-            while (elapsed + pause < TUMBLE_MS) {
+            while (elapsed + pause < tumble) {
                 face = (1..6).filter { it != face }.random()
                 delay(pause)
                 elapsed += pause
                 pause += 7
             }
             face = reveal.roll
-            delay(TUMBLE_MS - elapsed + 120)
+            delay(tumble - elapsed + 120)
             landed = true
         }
         haptics.buzz(Buzz.HEAVY)
         bounce.snapTo(1.22f)
-        bounce.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
+        bounce.animateTo(1f, motion.slow())
     }
 
-    val idle by rememberInfiniteTransition(label = "idle").animateFloat(
-        -6f, 6f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "idle",
-    )
+    val idle by decorativeLoop(-6f, 6f, still = 0f, infiniteRepeatable(tween(1100), RepeatMode.Reverse))
     val mood = reveal?.mood
     val accent = mood?.let { moodColor(it) } ?: MaterialTheme.colorScheme.tertiary
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = corner(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.border(1.dp, accent.copy(alpha = if (landed) 0.8f else 0.3f), RoundedCornerShape(28.dp)),
+        modifier = Modifier.border(1.dp, accent.copy(alpha = if (landed) 0.8f else 0.3f), corner(28.dp)),
     ) {
         Column(
             Modifier
@@ -178,7 +173,7 @@ fun DiceCard(game: GameState, reveal: RollReveal?, onRoll: (Int?) -> Unit, onDon
                         scaleX = bounce.value
                         scaleY = bounce.value
                     }
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(corner(24.dp))
                     .clickable(enabled = reveal == null) { onRoll(null) },
                 contentAlignment = Alignment.Center,
             ) { DieFace(face, 112.dp) }
@@ -187,7 +182,7 @@ fun DiceCard(game: GameState, reveal: RollReveal?, onRoll: (Int?) -> Unit, onDon
 
             AnimatedContent(
                 targetState = landed,
-                transitionSpec = { (fadeIn(tween(300)) + scaleIn(initialScale = 0.85f)) togetherWith fadeOut(tween(150)) },
+                transitionSpec = { (fadeIn(motion.fade()) + scaleIn(motion.normal(), initialScale = 0.85f)) togetherWith fadeOut(motion.fade()) },
                 label = "phase",
             ) { done ->
                 if (done && mood != null) {
@@ -196,7 +191,7 @@ fun DiceCard(game: GameState, reveal: RollReveal?, onRoll: (Int?) -> Unit, onDon
                         Text(
                             Rules.moodLabel(mood, game.mode),
                             style = MaterialTheme.typography.displaySmall,
-                            color = accent,
+                            color = moodInk(mood) ?: accent,
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(Rules.moodDescription(mood, game.mode), textAlign = TextAlign.Center)
@@ -223,7 +218,7 @@ fun DiceCard(game: GameState, reveal: RollReveal?, onRoll: (Int?) -> Unit, onDon
                             for (n in 1..6) {
                                 Box(
                                     Modifier
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(corner(10.dp))
                                         .clickable { onRoll(n) }
                                         .padding(2.dp)
                                 ) { DieFace(n, 38.dp) }

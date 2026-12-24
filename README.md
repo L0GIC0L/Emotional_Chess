@@ -135,6 +135,10 @@ undo between phones. Needs Google Play services and the Nearby devices permissio
   psychopaths pulse, devastated pieces shiver, the dying carry a countdown badge, perks sit under the piece.
 - **Pieces that move.** Pieces slide, captured pieces fade, atomic captures explode, check pulses red,
   and goal squares (the hill, the finish line) are marked in gold.
+- **Material You.** Colors from your wallpaper (Android 12 and later) or an accent of your choice, on the board too,
+  in a light and a dark theme. Or **Candlelight**, the dark violet and rose the game first came with.
+- **Settings you can search:** theme, colors, palette, contrast, corners, and how springy, how fast or how still
+  everything moves. The Look and Motion pages show a preview.
 - **Player bars** with captured pieces, material balance, mood counts and three-check counters.
 - **An end-of-game report:** captures, checks, absolutions and cures, losses to despair or plague, perks,
   and every roll, per player.
@@ -142,6 +146,12 @@ undo between phones. Needs Google Play services and the Nearby devices permissio
 - Built for the Pixel Fold: stacked on the outer screen, side by side when unfolded.
 
 <p align="center"><img src="docs/screenshots/unfolded.png" width="640" alt="Unfolded layout"></p>
+
+<p align="center">
+  <img src="docs/screenshots/game-dark.png" width="240" alt="The dark theme">
+  <img src="docs/screenshots/game-candlelight.png" width="240" alt="Candlelight">
+  <img src="docs/screenshots/settings.png" width="240" alt="Settings">
+</p>
 
 ## Building
 
@@ -185,5 +195,5 @@ connections). The screenshots above are rendered on the JVM by
 - Web build only: a subset of [Noto Color Emoji](https://github.com/googlefonts/noto-emoji) (SIL Open Font
   Licence, `licenses/NotoColorEmoji-LICENSE.txt`) and eight punctuation marks from DejaVu Sans
   (`licenses/DejaVu-LICENSE.txt`), because a browser canvas has no system fonts.
-- Seven Material icons (Apache 2.0), copied into `AppIcons.kt`.
+- Twenty-one Material icons (Apache 2.0), copied into `AppIcons.kt`.
 - Online play: [PeerJS](https://github.com/peers/peerjs) (MIT) and its free public server.

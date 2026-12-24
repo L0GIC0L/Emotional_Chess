@@ -23,6 +23,7 @@ import com.emotionalchess.engine.Piece
 import com.emotionalchess.engine.RollRecord
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.engine.Side
+import com.emotionalchess.ui.settings.SettingsScreen
 import kotlinx.coroutines.Dispatchers
 import org.junit.Rule
 import org.junit.Test
@@ -91,15 +92,41 @@ class Screenshots {
 
     @androidx.compose.runtime.Composable
     private fun Backdrop(content: @androidx.compose.runtime.Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(BackdropBrush), contentAlignment = Alignment.Center) { content() }
+        Box(Modifier.fillMaxSize().background(LocalBackdrop.current), contentAlignment = Alignment.Center) { content() }
+    }
+
+    private val light = UiPrefs(theme = ThemeMode.LIGHT)
+    private val dark = UiPrefs(theme = ThemeMode.DARK)
+    private val candlelight = UiPrefs(colors = AppColors.CANDLELIGHT)
+
+    @androidx.compose.runtime.Composable
+    private fun Themed(vm: GameViewModel, prefs: UiPrefs = light) = EmotionalChessTheme(prefs) { App(vm, LookModel(NoStorage)) }
+
+    private object NoStorage : TextStorage {
+        override fun read(): String? = null
+        override fun write(text: String) = Unit
+    }
+
+    @Test fun midGameDark() = paparazzi.snapshot { Themed(vmFor(sampleGame(), select = "f3"), dark) }
+
+    @Test fun midGameCandlelight() = paparazzi.snapshot { Themed(vmFor(sampleGame(), select = "f3"), candlelight) }
+
+    @Test fun newGameDark() = paparazzi.snapshot {
+        EmotionalChessTheme(dark) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }) } }
+    }
+
+    // Reduced motion, because a snapshot is the first frame, before the rows have arrived.
+    @Test fun settings() = paparazzi.snapshot {
+        val prefs = light.copy(reduceMotion = true)
+        EmotionalChessTheme(prefs) { Backdrop { SettingsScreen(prefs, {}, {}) } }
     }
 
     @Test fun newGame() = paparazzi.snapshot {
-        EmotionalChessTheme { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }) } }
+        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }) } }
     }
 
     @Test fun midGame() = paparazzi.snapshot {
-        EmotionalChessTheme { App(vmFor(sampleGame(), select = "f3")) }
+        Themed(vmFor(sampleGame(), select = "f3"))
     }
 
     @Test fun absolution() = paparazzi.snapshot {
@@ -108,18 +135,18 @@ class Screenshots {
         val board = g.board.toMutableList()
         board[sq("c6")] = board[sq("b7")]
         board[sq("b7")] = null
-        EmotionalChessTheme { App(vmFor(g.copy(board = board), select = "d7")) }
+        Themed(vmFor(g.copy(board = board), select = "d7"))
     }
 
     @Test fun diceChoose() = paparazzi.snapshot {
         val g = sampleGame().copy(pendingRoll = sq("f3"))
-        EmotionalChessTheme { Backdrop { Box(Modifier.padding(24.dp)) { DiceCard(g, null, {}, {}) } } }
+        EmotionalChessTheme(light) { Backdrop { Box(Modifier.padding(24.dp)) { DiceCard(g, null, {}, {}) } } }
     }
 
     @Test fun diceReveal() = paparazzi.snapshot {
         val g = sampleGame()
         val reveal = RollReveal(6, Mood.PSYCHOPATH, "White Knight", Kind.KNIGHT, Side.WHITE, animated = false)
-        EmotionalChessTheme { Backdrop { Box(Modifier.padding(24.dp)) { DiceCard(g, reveal, {}, {}) } } }
+        EmotionalChessTheme(light) { Backdrop { Box(Modifier.padding(24.dp)) { DiceCard(g, reveal, {}, {}) } } }
     }
 
     @Test fun report() = paparazzi.snapshot {
@@ -127,14 +154,14 @@ class Screenshots {
             result = GameResult(Side.WHITE, "Checkmate"),
             absolutions = listOf(Absolution(Side.BLACK, Kind.QUEEN)),
         )
-        EmotionalChessTheme { Backdrop { Box(Modifier.padding(24.dp)) { ReportCard(g, {}, {}, {}) } } }
+        EmotionalChessTheme(light) { Backdrop { Box(Modifier.padding(24.dp)) { ReportCard(g, {}, {}, {}) } } }
     }
 
     @Test fun unfolded() {
         paparazzi.unsafeUpdateConfig(
             DeviceConfig.PIXEL_6.copy(screenWidth = 2208, screenHeight = 1840, orientation = ScreenOrientation.LANDSCAPE)
         )
-        paparazzi.snapshot { EmotionalChessTheme { App(vmFor(sampleGame(), select = "e7")) } }
+        paparazzi.snapshot { Themed(vmFor(sampleGame(), select = "e7")) }
     }
 
     /** Same position as [sampleGame], dressed up for another mode. */
@@ -153,7 +180,7 @@ class Screenshots {
                 else -> p
             }
         }
-        EmotionalChessTheme { App(vmFor(g, select = "e5")) }
+        Themed(vmFor(g, select = "e5"))
     }
 
     @Test fun roguelike() = paparazzi.snapshot {
@@ -165,16 +192,16 @@ class Screenshots {
                 else -> p
             }
         }
-        EmotionalChessTheme { App(vmFor(g, select = "f3")) }
+        Themed(vmFor(g, select = "f3"))
     }
 
     @Test fun perkChoice() = paparazzi.snapshot {
         val g = restyled(Mode.ROGUELIKE) { p, _ -> p }.copy(pendingPerk = sq("f3"), perkOffer = listOf(Perk.LEAP, Perk.SHIELD, Perk.CHARGE))
-        EmotionalChessTheme { Backdrop { Box(Modifier.padding(24.dp)) { PerkCard(g, suggested = Perk.SHIELD, onPick = {}, onHint = {}, thinking = false) } } }
+        EmotionalChessTheme(light) { Backdrop { Box(Modifier.padding(24.dp)) { PerkCard(g, suggested = Perk.SHIELD, onPick = {}, onHint = {}, thinking = false) } } }
     }
 
     @Test fun racingKings() = paparazzi.snapshot {
-        EmotionalChessTheme { App(vmFor(Rules.newGame(Mode.RACING_KINGS, "Ada", "Grace"))) }
+        Themed(vmFor(Rules.newGame(Mode.RACING_KINGS, "Ada", "Grace")))
     }
 
     @Test fun hint() {
@@ -187,13 +214,13 @@ class Screenshots {
         vm.requestHint()
         val deadline = System.currentTimeMillis() + 10_000
         while (vm.thinking && System.currentTimeMillis() < deadline) Thread.sleep(20)
-        paparazzi.snapshot { EmotionalChessTheme { App(vm) } }
+        paparazzi.snapshot { Themed(vm) }
     }
 
     // ------------------------------------------------------------------ two phones
 
     @Test fun twoPhoneSetup() = paparazzi.snapshot {
-        EmotionalChessTheme { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }, startWithTwoPhones = true) } }
+        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }, startWithTwoPhones = true) } }
     }
 
     private fun linkedPair(): Pair<GameViewModel, GameViewModel> {
@@ -214,7 +241,7 @@ class Screenshots {
 
     @Test fun lobby() {
         val (_, guest) = linkedPair()
-        paparazzi.snapshot { EmotionalChessTheme { App(guest) } }
+        paparazzi.snapshot { Themed(guest) }
     }
 
     @Test fun waitingForFriend() {
@@ -239,6 +266,6 @@ class Screenshots {
             mover.onSquareTapped(sq(f)); mover.onSquareTapped(sq(t)); net.flush()
         }
         // Grace's phone while Ada thinks.
-        paparazzi.snapshot { EmotionalChessTheme { App(guest) } }
+        paparazzi.snapshot { Themed(guest) }
     }
 }

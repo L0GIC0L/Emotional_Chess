@@ -1,6 +1,10 @@
 package com.emotionalchess.ui
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontFamily
 import kotlinx.browser.localStorage
 
@@ -17,9 +21,9 @@ private object NoPermissionNeeded : LinkPermission {
 @Composable
 actual fun rememberLinkPermission(): LinkPermission = NoPermissionNeeded
 
-/** Fonts are fetched before the first frame; see main.kt. */
+/** Fonts are fetched before the first screen; see main.kt. The theme is there earlier, and has to notice. */
 object WebFonts {
-    var display: FontFamily? = null
+    var display: FontFamily? by mutableStateOf(null)
 }
 
 @Composable
@@ -54,3 +58,11 @@ actual fun shareText(text: String): String? = when {
     canCopy() -> { copy(text); "Link copied" }
     else -> null
 }
+
+actual val hasWallpaperColors: Boolean = false
+
+@Composable
+actual fun wallpaperScheme(dark: Boolean): ColorScheme? = null
+
+@Composable
+actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) = Unit

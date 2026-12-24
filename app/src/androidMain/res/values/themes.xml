@@ -1,6 +1,6 @@
 <resources>
-    <!-- Dark window background so there is no white flash before Compose draws. -->
-    <style name="Theme.EmotionalChess" parent="android:Theme.Material.NoActionBar">
+    <!-- The background of the theme in use, so nothing flashes before Compose draws. -->
+    <style name="Theme.EmotionalChess" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
 </resources>

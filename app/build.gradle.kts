@@ -62,6 +62,7 @@ kotlin {
         desktopTest.dependencies {
             implementation("junit:junit:4.13.2")
             implementation(compose.desktop.currentOs)
+            implementation(compose.desktop.uiTestJUnit4)
         }
     }
 }
@@ -74,8 +75,8 @@ android {
         applicationId = "com.emotionalchess"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1"
     }
 
     buildTypes {
