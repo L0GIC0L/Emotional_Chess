@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,14 +79,16 @@ fun LobbyScreen(vm: GameViewModel) {
             if (!onlineStyle && o.role == Role.GUEST && o.code != null) PairingCode(o.code, "The same code should show on your friend's phone.")
 
             if (o.role == Role.GUEST && o.phase == LinkPhase.LOOKING) {
-                for (e in o.found) {
+                for ((i, e) in o.found.withIndex()) key(e) {
+                    val interaction = remember { MutableInteractionSource() }
                     Surface(
                         onClick = { vm.connectTo(e) },
+                        interactionSource = interaction,
                         shape = corner(18.dp),
                         color = scheme.surfaceContainer,
                         contentColor = scheme.onSurface,
                         border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.6f)),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.arriving(i).fillMaxWidth().pressScale(interaction, 0.97f),
                     ) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("📱", fontSize = 26.sp)

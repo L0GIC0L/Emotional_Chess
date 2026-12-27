@@ -3,9 +3,12 @@ package com.emotionalchess.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -32,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +69,7 @@ import com.emotionalchess.engine.Move
 import com.emotionalchess.engine.Piece
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.engine.Side
+import kotlin.math.abs
 
 @Composable
 fun PieceImage(kind: Kind, side: Side, modifier: Modifier = Modifier, tint: Color? = null) {
@@ -105,6 +110,11 @@ fun ChessBoard(
     val colors = LocalBoardColors.current
 
     val pulse by decorativeLoop(0.45f, 1f, still = 1f, infiniteRepeatable(tween(850), RepeatMode.Reverse))
+
+    // The dots spring out when a piece is chosen, the nearest first.
+    val motion = LocalMotion.current
+    val reach = remember(selected, targetSquares) { Animatable(if (motion.decorative) 0f else 1f) }
+    LaunchedEffect(reach) { reach.animateTo(1f, tween(motion.ms(260), easing = LinearOutSlowInEasing)) }
 
     fun col(sq: Int) = if (flipped) 7 - Rules.file(sq) else Rules.file(sq)
     fun row(sq: Int) = if (flipped) Rules.rank(sq) else 7 - Rules.rank(sq)
@@ -174,10 +184,12 @@ fun ChessBoard(
                 }
                 if (sq in targetSquares) {
                     val centre = tl + Offset(c / 2, c / 2)
+                    val steps = selected?.let { maxOf(abs(col(sq) - col(it)), abs(row(sq) - row(it))) } ?: 1
+                    val grown = (reach.value * 1.9f - (steps - 1) * 0.15f).coerceIn(0f, 1f)
                     if (game.board[sq] == null) {
-                        drawCircle(Color(0xFF2A1A35).copy(alpha = 0.35f), c * 0.16f, centre)
+                        drawCircle(Color(0xFF2A1A35).copy(alpha = 0.35f), c * 0.16f * grown, centre)
                     } else {
-                        drawCircle(Color(0xFF2A1A35).copy(alpha = 0.4f), c * 0.46f, centre, style = Stroke(c * 0.08f))
+                        drawCircle(Color(0xFF2A1A35).copy(alpha = 0.4f * grown), c * (0.6f - 0.14f * grown), centre, style = Stroke(c * 0.08f))
                     }
                 }
             }
@@ -218,6 +230,7 @@ fun ChessBoard(
                     y = cell * row(sq),
                     cell = cell,
                     onTop = last != null && last.to == sq,
+                    chosen = sq == selected,
                 )
             }
         }
@@ -257,15 +270,32 @@ fun ChessBoard(
 }
 
 @Composable
-private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: Boolean) {
+private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: Boolean, chosen: Boolean) {
     val slide = LocalMotion.current.ms(SLIDE_MS)
     val ax = animateDpAsState(x, tween(slide, easing = FastOutSlowInEasing), label = "x")
     val ay = animateDpAsState(y, tween(slide, easing = FastOutSlowInEasing), label = "y")
+    val motion = LocalMotion.current
+    // The chosen piece is held a little above the board.
+    val held = animateFloatAsState(if (chosen) 1f else 0f, motion.fast(), label = "held")
+    // A new feeling or perk makes the badge jump.
+    val badge = remember { Animatable(1f) }
+    var worn by remember { mutableStateOf(piece.mood to piece.perks.size) }
+    LaunchedEffect(piece.mood, piece.perks.size) {
+        val now = piece.mood to piece.perks.size
+        if (now != worn) {
+            worn = now
+            if (motion.decorative) {
+                badge.snapTo(0f)
+                badge.animateTo(1f, spring(0.4f, 260f))
+            }
+        }
+    }
+    val jump = Modifier.graphicsLayer { scaleX = badge.value; scaleY = badge.value }
     val glow by animateColorAsState(moodColor(piece.mood) ?: Color.Transparent, tween(500), label = "glow")
 
     Box(
         Modifier
-            .zIndex(if (onTop) 1f else 0f)
+            .zIndex(if (onTop || chosen) 1f else 0f)
             .offset { IntOffset(ax.value.roundToPx(), ay.value.roundToPx()) }
             .size(cell),
         contentAlignment = Alignment.Center,
@@ -294,6 +324,9 @@ private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: 
                 .padding(cell * 0.05f)
                 .graphicsLayer {
                     rotationZ = shiver.value
+                    scaleX = 1f + 0.12f * held.value
+                    scaleY = scaleX
+                    translationY = -0.06f * size.height * held.value
                     alpha = if (piece.mood == Mood.DEVASTATED) 0.78f else 1f
                 },
         )
@@ -302,6 +335,7 @@ private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: 
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
+                    .then(jump)
                     .padding(cell * 0.03f)
                     .size(cell * 0.34f)
                     .background(moodColor(piece.mood)!!, CircleShape),
@@ -318,7 +352,7 @@ private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: 
                 moodEmoji(piece.mood, mode),
                 fontSize = (cell.value * 0.26f).sp,
                 lineHeight = (cell.value * 0.26f).sp,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = cell * 0.02f, y = -cell * 0.03f),
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = cell * 0.02f, y = -cell * 0.03f).then(jump),
             )
         }
         if (piece.perks.isNotEmpty()) {
@@ -328,6 +362,7 @@ private fun BoardPiece(piece: Piece, mode: Mode, x: Dp, y: Dp, cell: Dp, onTop: 
                 lineHeight = (cell.value * 0.2f).sp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .then(jump)
                     .background(Color(0xCC1A1022), corner(cell * 0.1f))
                     .padding(horizontal = cell * 0.02f),
             )
