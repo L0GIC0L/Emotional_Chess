@@ -65,5 +65,23 @@ class DesktopRenderTest {
 
     @Test fun wideGameCandlelight() = shot("game-wide-candlelight", 1180, 820, vm(midGame()).also { it.onSquareTapped(sq("d5")) }, UiPrefs(colors = AppColors.CANDLELIGHT))
 
+    /** With everything moving: a knight that was just chosen, its moves still springing out, and then at rest. */
+    @Test fun chosenPiece() {
+        val game = vm(midGame())
+        val look = testLook(UiPrefs(theme = ThemeMode.LIGHT))
+        val scene = ImageComposeScene(1180, 820, Density(1f)) { EmotionalChessTheme(look.prefs) { App(game, look) } }
+        var now = 0L
+        fun run(millis: Int) { repeat(millis / 10) { now += 10_000_000L; scene.render(now) } }
+        fun picture(name: String) = scene.render(now).encodeToData(EncodedImageFormat.PNG)!!.bytes.also { File("build/desktop-shots/$name.png").apply { parentFile.mkdirs() }.writeBytes(it) }
+        run(1000)
+        game.onSquareTapped(sq("f6"))
+        run(90)
+        val early = picture("chosen-early")
+        run(1000)
+        val rest = picture("chosen")
+        scene.close()
+        assertTrue(!early.contentEquals(rest))
+    }
+
     @Test fun narrowGame() = shot("game-narrow", 440, 900, vm(midGame()))
 }

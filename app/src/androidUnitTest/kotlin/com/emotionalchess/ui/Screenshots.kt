@@ -95,9 +95,10 @@ class Screenshots {
         Box(Modifier.fillMaxSize().background(LocalBackdrop.current), contentAlignment = Alignment.Center) { content() }
     }
 
-    private val light = UiPrefs(theme = ThemeMode.LIGHT)
-    private val dark = UiPrefs(theme = ThemeMode.DARK)
-    private val candlelight = UiPrefs(colors = AppColors.CANDLELIGHT)
+    // Reduced motion, because a snapshot is the first frame, before anything has arrived.
+    private val light = UiPrefs(theme = ThemeMode.LIGHT, reduceMotion = true)
+    private val dark = UiPrefs(theme = ThemeMode.DARK, reduceMotion = true)
+    private val candlelight = UiPrefs(colors = AppColors.CANDLELIGHT, reduceMotion = true)
 
     @androidx.compose.runtime.Composable
     private fun Themed(vm: GameViewModel, prefs: UiPrefs = light) = EmotionalChessTheme(prefs) { App(vm, LookModel(NoStorage)) }
@@ -115,10 +116,8 @@ class Screenshots {
         EmotionalChessTheme(dark) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }) } }
     }
 
-    // Reduced motion, because a snapshot is the first frame, before the rows have arrived.
     @Test fun settings() = paparazzi.snapshot {
-        val prefs = light.copy(reduceMotion = true)
-        EmotionalChessTheme(prefs) { Backdrop { SettingsScreen(prefs, {}, {}) } }
+        EmotionalChessTheme(light) { Backdrop { SettingsScreen(light, {}, {}) } }
     }
 
     @Test fun newGame() = paparazzi.snapshot {
@@ -155,6 +154,13 @@ class Screenshots {
             absolutions = listOf(Absolution(Side.BLACK, Kind.QUEEN)),
         )
         EmotionalChessTheme(light) { Backdrop { Box(Modifier.padding(24.dp)) { ReportCard(g, {}, {}, {}) } } }
+    }
+
+    @Test fun unfoldedNewGame() {
+        paparazzi.unsafeUpdateConfig(
+            DeviceConfig.PIXEL_6.copy(screenWidth = 2208, screenHeight = 1840, orientation = ScreenOrientation.LANDSCAPE)
+        )
+        paparazzi.snapshot { EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }) } } }
     }
 
     @Test fun unfolded() {
