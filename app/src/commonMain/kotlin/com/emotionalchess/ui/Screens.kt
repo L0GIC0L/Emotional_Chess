@@ -964,7 +964,7 @@ private fun MoveLog(game: GameState, modifier: Modifier) {
                 if (line.startsWith(" ")) {
                     Text(
                         line.trim(), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                        modifier = Modifier.animateItem().padding(start = 30.dp, bottom = 2.dp),
+                        modifier = Modifier.animateItem().padding(start = 20.dp, bottom = 2.dp),
                     )
                 } else {
                     // The latest move stands on a pill.
