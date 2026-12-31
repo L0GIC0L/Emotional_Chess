@@ -1,0 +1,4 @@
+- New: a chess clock, from 3 minutes with 2 seconds a move up to 30 minutes, on one phone and against the computer
+- It begins with the first move and knows that dice, perks and a second strike belong to the same turn
+- Tap a clock to stop both. They also stop when you leave the app
+- The last 20 seconds are red, with tenths, and the phone buzzes once

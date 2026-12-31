@@ -581,6 +581,15 @@ object Rules {
     fun resign(s: GameState, side: Side): GameState =
         s.copy(result = GameResult(side.other, "${side.label} resigned"), log = s.log + "${side.label} resigns")
 
+    /** [side] has no time left. Against a bare king nobody could have lost, so that is a draw. */
+    fun outOfTime(s: GameState, side: Side): GameState {
+        val bare = s.board.count { it?.side == side.other } <= 1 && s.mode != Mode.KING_OF_THE_HILL && s.mode != Mode.RACING_KINGS && s.mode != Mode.ANTICHESS
+        return s.copy(
+            result = if (bare) GameResult(null, "${side.label} ran out of time, but ${side.other.label} has only a king") else GameResult(side.other, "${side.label} ran out of time"),
+            log = s.log + "${side.label} is out of time",
+        )
+    }
+
     fun agreeDraw(s: GameState): GameState =
         s.copy(result = GameResult(null, "Draw by agreement"), log = s.log + "Draw agreed")
 

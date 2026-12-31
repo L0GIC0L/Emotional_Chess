@@ -132,6 +132,12 @@ Choose **Computer** on the start screen, a level (gentle, fair or sharp) and you
 picked, rolls its own dice and picks its own perks. After each of its moves the app says what to do on the real board. Undo
 takes back your last move together with its answer. What comes next is in the [roadmap](ROADMAP.md).
 
+## The clock
+
+Choose **Clock** on the start screen, from 3 minutes with 2 seconds a move up to 30 minutes, on one device or against the computer.
+It begins with the first move, and entering a move hands the turn over. Dice, perks and a psychopath's second strike are part of the same turn.
+Tap a clock to stop both. On Android they also stop when you leave the app. Undo does not bring time back, but whoever ran out of it gets a minute.
+
 ## Features
 
 - **Hints.** A built-in engine (iterative-deepening alpha-beta on top of the app's own rules, so it

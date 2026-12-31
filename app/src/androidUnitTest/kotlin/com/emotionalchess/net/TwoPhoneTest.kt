@@ -5,6 +5,7 @@ import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Mood
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.engine.Side
+import com.emotionalchess.ui.Clock
 import com.emotionalchess.ui.GameStore
 import com.emotionalchess.ui.GameViewModel
 import com.emotionalchess.ui.LinkPhase
@@ -123,7 +124,7 @@ class TwoPhoneTest {
 
     private class MemoryStore : GameStore {
         override fun load(): SaveData? = null
-        override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) = Unit
+        override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) = Unit
     }
 
     private class Pair(val net: FakeNetwork, val host: GameViewModel, val guest: GameViewModel, val hostLink: FakeNetwork.FakeLink)
@@ -182,7 +183,7 @@ class TwoPhoneTest {
     private class RecordingStore : GameStore {
         var data: SaveData? = null
         override fun load() = data
-        override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) {
+        override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) {
             data = SaveData(game, undo = undo, flipped = flipped, link = link)
         }
     }

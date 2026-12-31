@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import com.emotionalchess.engine.GameState
+import com.emotionalchess.ui.Clock
 import com.emotionalchess.ui.App
 import com.emotionalchess.ui.AppColors
 import com.emotionalchess.ui.EmotionalChessTheme
@@ -50,7 +51,7 @@ class SettingsTest {
     private val game = GameViewModel(
         object : GameStore {
             override fun load(): SaveData? = null
-            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) = Unit
+            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) = Unit
         },
         uiContext = Dispatchers.Unconfined,
     )

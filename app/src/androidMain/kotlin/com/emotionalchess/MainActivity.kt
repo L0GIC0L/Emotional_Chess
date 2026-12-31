@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,6 +36,14 @@ class GameHolder(context: Context) : ViewModel() {
 }
 
 class MainActivity : ComponentActivity() {
+    private var game: GameViewModel? = null
+
+    /** Nobody loses on time while the app is out of sight. Turning the phone is not that. */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) game?.pauseClock()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -46,6 +55,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { view.keepScreenOn = false }
             }
             val holder: GameHolder = viewModel { GameHolder(applicationContext) }
+            SideEffect { game = holder.game }
             EmotionalChessTheme(holder.look.prefs) {
                 // Android picks the color of the icons in its bars by its own theme, which is not always the app's.
                 val dark = LocalDark.current
