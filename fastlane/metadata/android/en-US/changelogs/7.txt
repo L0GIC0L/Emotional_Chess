@@ -1,0 +1,3 @@
+- Look back at a finished game: step through it move by move, or touch a line of its story to go there
+- The last 30 games are kept, at the end of the start screen
+- Share a game as text. The seven chess modes write PGN, which other chess programs read, and the modes with feelings tell the story in words

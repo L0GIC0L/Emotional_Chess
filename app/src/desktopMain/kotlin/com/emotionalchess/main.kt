@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.emotionalchess.record.GameBook
 import com.emotionalchess.ui.App
 import com.emotionalchess.ui.EmotionalChessTheme
 import com.emotionalchess.ui.FileStorage
@@ -23,7 +24,7 @@ private fun appIcon(): BitmapPainter? = runCatching {
 }.getOrNull()
 
 fun main() = application {
-    val game = remember { GameViewModel(JsonGameStore(FileStorage(saveFile("game.json")))) }
+    val game = remember { GameViewModel(JsonGameStore(FileStorage(saveFile("game.json"))), book = GameBook(FileStorage(saveFile("games.json")))) }
     val look = remember { LookModel(FileStorage(saveFile("look.json"))) }
     val icon = remember { appIcon() }
     Window(

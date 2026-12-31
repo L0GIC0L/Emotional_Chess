@@ -24,6 +24,9 @@ import com.emotionalchess.net.NetMessage
 import com.emotionalchess.net.PeerLink
 import com.emotionalchess.net.PeerListener
 import com.emotionalchess.net.Protocol
+import com.emotionalchess.record.Book
+import com.emotionalchess.record.GameBook
+import com.emotionalchess.record.Record
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -39,6 +42,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
+import kotlin.time.ExperimentalTime
 import kotlin.time.TimeSource
 
 /** An online game this page was part of, so a reload (common on phones) can pick it up again. */
@@ -144,6 +148,11 @@ data class OnlineState(
     val notice: String? = null,
 )
 
+/** A finished game that is being looked through: all of its positions, and which one stands on the board. */
+data class Review(val record: Record, val positions: List<GameState>, val at: Int) {
+    val now: GameState get() = positions[at]
+}
+
 class GameViewModel(
     private val store: GameStore,
     /** Creates the link to another phone; null when two-phone play is unavailable (tests, previews). */
@@ -156,6 +165,8 @@ class GameViewModel(
     private val rivalPauseMs: Long = 900,
     /** Whether time passes by itself; tests let it pass with [tick]. */
     private val clockRuns: Boolean = true,
+    /** Where finished games are kept. */
+    private val book: GameBook = GameBook(),
 ) {
     /** Whether this platform can link two devices (Android, over Nearby). */
     val canLink: Boolean get() = linkFactory != null
@@ -201,6 +212,14 @@ class GameViewModel(
         private set
     private var clockJob: Job? = null
 
+    /** What was done in the game so far. */
+    private var record: Record? = null
+    /** The last games that ended, the newest first. */
+    var games by mutableStateOf<List<Record>>(emptyList())
+        private set
+    var review by mutableStateOf<Review?>(null)
+        private set
+
     /** Two-phone game, or null when both players share this phone. */
     var online by mutableStateOf<OnlineState?>(null)
         private set
@@ -215,8 +234,11 @@ class GameViewModel(
     private val listener: PeerListener by lazy { LinkEvents() }
 
     init {
+        val kept = book.load()
+        games = kept.games
         store.load()?.let { data ->
             game = data.game
+            record = data.game?.let { g -> kept.current?.takeIf { it.leadsTo(g) } ?: Record.of(g) }
             undoStack = data.game?.let { g -> if (data.history.isNotEmpty()) History.expand(g, data.history) else data.undo }.orEmpty()
             canUndo = undoStack.isNotEmpty()
             flipped = data.flipped
@@ -282,6 +304,7 @@ class GameViewModel(
         startClock()
         rivalMove = null
         game = fresh
+        record = Record.of(fresh)
         undoStack = emptyList()
         selected = null
         flipped = fresh.rival?.side == Side.WHITE
@@ -320,7 +343,10 @@ class GameViewModel(
         val before = c.left(g.toMove)
         val left = before - ms
         clock = c.with(g.toMove, left)
-        if (left <= 0) commit(Rules.outOfTime(g, g.toMove))
+        if (left <= 0) {
+            record = record?.copy(outOfTime = true)
+            commit(Rules.outOfTime(g, g.toMove))
+        }
         else if (before >= TIGHT && left < TIGHT && g.rival?.side != g.toMove) feedback = Feedback(++feedbackSeq, FeedbackKind.CHECK)
     }
 
@@ -338,6 +364,7 @@ class GameViewModel(
         rivalJob?.cancel()
         rivalMove = null
         game = null
+        record = null
         undoStack = emptyList()
         selected = null
         rollReveal = null
@@ -478,6 +505,9 @@ class GameViewModel(
         clearHint()
         // With the computer, back to where the player had the choice, and not to where it would only do the same again.
         do {
+            // It is not over after all.
+            games = games.filter { it != record }
+            record = record?.let { if (it.moves == 0) null else it.undone() } ?: Record.of(undoStack.last())
             game = undoStack.last()
             undoStack = undoStack.dropLast(1)
         } while (game?.rivalToAct == true && undoStack.isNotEmpty())
@@ -508,6 +538,7 @@ class GameViewModel(
 
     /** Puts a new state on screen with the right side effects for the action that produced it. */
     private fun show(before: GameState, next: GameState, action: NetAction) {
+        record = record?.plus(action)
         when (action) {
             is NetAction.HintUsed -> { game = next; persist() }
             is NetAction.Roll -> {
@@ -528,6 +559,7 @@ class GameViewModel(
         if (before != null && before.toMove != next.toMove && next.result == null) clock = clock?.let { it.with(before.toMove, it.left(before.toMove) + it.bonus) }
         clockPaused = false
         game = next
+        if (next.result != null) keepGame(next)
         selected = next.bonusSquare
         showResult = true
         if (haptics || next.result != null) {
@@ -541,6 +573,37 @@ class GameViewModel(
         }
         persist()
         letRivalAct()
+    }
+
+    // ----------------------------------------------------------- finished games
+
+    @OptIn(ExperimentalTime::class)
+    private fun keepGame(end: GameState) {
+        val done = record?.copy(result = end.result, ended = kotlin.time.Clock.System.now().toEpochMilliseconds()) ?: return
+        record = done
+        // Nobody wants to look back at a game that was given up before it began.
+        if (done.moves >= 2) games = (listOf(done) + games).take(GameBook.MOST_GAMES)
+    }
+
+    /** Whether there is something of this game to look back at. */
+    val canLookBack: Boolean get() = game?.result != null && (record?.moves ?: 0) >= 2
+
+    /** Opens [which] to look through, or the game that has just ended. */
+    fun lookBack(which: Record? = record) {
+        val positions = which?.positions() ?: return
+        review = Review(which, positions, if (which == record) positions.lastIndex else 0)
+    }
+
+    fun lookAt(position: Int) {
+        review = review?.let { it.copy(at = position.coerceIn(it.positions.indices)) }
+    }
+
+    fun stopLookingBack() { review = null }
+
+    fun forget(which: Record) {
+        games = games.filter { it != which }
+        review = null
+        book.save(Book(record, games))
     }
 
     // ----------------------------------------------------------- two phones
@@ -698,6 +761,7 @@ class GameViewModel(
                     // First connection: the guest's name goes on the other side, and the game begins.
                     val other = o.mySide?.other ?: Side.BLACK
                     game = if (other == Side.WHITE) fresh.copy(whiteName = m.name) else fresh.copy(blackName = m.name)
+                    record = game?.let(Record::of)
                     hostedGame = null
                     undoStack = emptyList()
                     seq = 0
@@ -714,6 +778,8 @@ class GameViewModel(
                 if (o.role != Role.GUEST) return
                 clearHint()
                 game = m.game
+                // The same game again after a lost connection: what was written down of it still holds.
+                record = record?.takeIf { it.leadsTo(m.game) } ?: Record.of(m.game)
                 seq = m.seq
                 undoStack = emptyList()
                 selected = m.game.bonusSquare
@@ -742,6 +808,7 @@ class GameViewModel(
     private fun persist() {
         canUndo = undoStack.isNotEmpty() && online == null
         store.save(game, undoStack, flipped, linkSave(), clock)
+        book.save(Book(record, games))
     }
 
     private fun linkSave(): LinkSave? {

@@ -1,10 +1,17 @@
 package com.emotionalchess
 
+import androidx.compose.runtime.Composable
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
+import org.jetbrains.skia.Image
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import com.emotionalchess.engine.GameState
 import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Rules
+import com.emotionalchess.engine.Side
 import com.emotionalchess.ui.Clock
 import com.emotionalchess.ui.Pace
 import com.emotionalchess.ui.App
@@ -36,9 +43,26 @@ class DesktopRenderTest {
         clockRuns = false,
     )
 
+    /**
+     * Keeps everything a scene does on the thread of the test. By default a delay in the interface ends on another one,
+     * and once in a while the two waited for each other for good.
+     */
+    private class OneThread : CoroutineDispatcher() {
+        private val waiting = ConcurrentLinkedQueue<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) { waiting.add(block) }
+        fun run() { while (true) (waiting.poll() ?: return).run() }
+    }
+
+    private class Stage(width: Int, height: Int, content: @Composable () -> Unit) {
+        private val thread = OneThread()
+        private val scene = ImageComposeScene(width, height, Density(1f), coroutineContext = thread, content = content)
+        fun render(at: Long): Image { thread.run(); return scene.render(at).also { thread.run() } }
+        fun close() = scene.close()
+    }
+
     private fun shot(name: String, width: Int, height: Int, game: GameViewModel, prefs: UiPrefs = UiPrefs(theme = ThemeMode.LIGHT)) {
         val look = testLook(prefs)
-        val scene = ImageComposeScene(width, height, Density(1f)) { EmotionalChessTheme(look.prefs) { App(game, look) } }
+        val scene = Stage(width, height) { EmotionalChessTheme(look.prefs) { App(game, look) } }
         // A few frames so animations and fonts settle.
         var image = scene.render(0)
         for (t in 1..20) image = scene.render(t * 50_000_000L)
@@ -85,7 +109,7 @@ class DesktopRenderTest {
     @Test fun chosenPiece() {
         val game = vm(midGame())
         val look = testLook(UiPrefs(theme = ThemeMode.LIGHT))
-        val scene = ImageComposeScene(1180, 820, Density(1f)) { EmotionalChessTheme(look.prefs) { App(game, look) } }
+        val scene = Stage(1180, 820) { EmotionalChessTheme(look.prefs) { App(game, look) } }
         var now = 0L
         fun run(millis: Int) { repeat(millis / 10) { now += 10_000_000L; scene.render(now) } }
         fun picture(name: String) = scene.render(now).encodeToData(EncodedImageFormat.PNG)!!.bytes.also { File("build/desktop-shots/$name.png").apply { parentFile.mkdirs() }.writeBytes(it) }
@@ -100,4 +124,21 @@ class DesktopRenderTest {
     }
 
     @Test fun narrowGame() = shot("game-narrow", 440, 900, vm(midGame()))
+
+    /** Two games that ended, the second of them open to look through. */
+    private fun ended() = vm(null).also { vm ->
+        fun play(moves: String) = moves.split(" ").forEach { vm.onSquareTapped(sq(it.take(2))); vm.onSquareTapped(sq(it.drop(2))) }
+        vm.newGame(Mode.EMOTIONAL, "Ada", "Grace")
+        play("e2e4 d7d5 e4d5"); vm.roll(3); vm.dismissRoll(); play("d8d5"); vm.roll(6); vm.dismissRoll(); vm.resign(Side.WHITE)
+        vm.newGame(Mode.STANDARD, "Ada", "Grace")
+        play("e2e4 e7e5 d1h5 b8c6 f1c4 g8f6 h5f7")
+    }
+
+    @Test fun report() = shot("report", 412, 900, ended())
+
+    @Test fun lookingBack() = shot("review-phone", 412, 900, ended().also { it.lookBack(); it.lookAt(5) })
+
+    @Test fun lookingBackWide() = shot("review-wide", 1180, 820, ended().also { it.lookBack(); it.lookAt(5) }, UiPrefs(theme = ThemeMode.DARK))
+
+    @Test fun lastGames() = shot("last-games", 1180, 1700, ended().also { it.closeGame() })
 }
