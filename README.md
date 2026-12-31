@@ -20,7 +20,7 @@ codebase (Compose Multiplatform).
   <img src="docs/screenshots/web.png" width="200" alt="The web app on a phone, showing a hint">
 </p>
 
-Play against a friend on **one device**, **online from two browsers** (anywhere), or on **two Android
+Play against **the computer** in any mode, or against a friend on **one device**, **online from two browsers** (anywhere), or on **two Android
 phones in the same room**. Saves stay on the device: a file on Android, the browser's storage on the web.
 
 <p align="center">
@@ -125,6 +125,12 @@ undo between phones. Needs Google Play services and the Nearby devices permissio
   <img src="docs/screenshots/lobby.png" width="240" alt="Finding a friend's game">
   <img src="docs/screenshots/two-phones-game.png" width="240" alt="Waiting for the other phone's move">
 </p>
+
+## Against the computer
+
+Choose **Computer** on the start screen, a level (gentle, fair or sharp) and your side. It plays by the rules of the mode you
+picked, rolls its own dice and picks its own perks. After each of its moves the app says what to do on the real board. Undo
+takes back your last move together with its answer. What comes next is in the [roadmap](ROADMAP.md).
 
 ## Features
 

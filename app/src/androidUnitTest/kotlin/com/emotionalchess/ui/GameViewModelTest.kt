@@ -1,8 +1,11 @@
 package com.emotionalchess.ui
 
+import com.emotionalchess.engine.Engine
 import com.emotionalchess.engine.GameState
+import com.emotionalchess.engine.Level
 import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Mood
+import com.emotionalchess.engine.Rival
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.engine.Side
 import kotlinx.serialization.json.Json
@@ -171,5 +174,79 @@ class GameViewModelTest {
         vm.choosePerk(offer[1])
         assertEquals(listOf(offer[1]), vm.game!!.board[sq("d5")]!!.perks)
         assertNull(vm.game!!.pendingPerk)
+    }
+
+    /** Waits for the computer, which thinks on another thread. */
+    private fun GameViewModel.await(what: String, done: (GameState) -> Boolean) {
+        val end = System.currentTimeMillis() + 20_000
+        while (!done(game!!)) { assertTrue("the computer did not $what", System.currentTimeMillis() < end); Thread.sleep(10) }
+    }
+
+    private fun against(store: GameStore = MemoryStore()) = GameViewModel(store, uiContext = Dispatchers.Unconfined, rivalPauseMs = 0)
+
+    @Test
+    fun theComputerAnswersAndUndoGoesBackToThePlayer() {
+        val vm = against()
+        vm.newGameAgainst(Mode.STANDARD, "Ada", Side.WHITE, Level.GENTLE)
+        assertEquals(GameViewModel.COMPUTER, vm.game!!.blackName)
+        assertFalse(vm.flipped)
+        vm.tap("e2", "e4")
+        vm.await("answer") { it.toMove == Side.WHITE && it.fullmove == 2 }
+        assertNotNull(vm.rivalMove)
+        vm.undo()
+        assertEquals("the player's own move is taken back too", 1, vm.game!!.fullmove)
+        assertEquals(Side.WHITE, vm.game!!.toMove)
+        assertNull(vm.rivalMove)
+    }
+
+    @Test
+    fun theComputerBeginsAsWhiteAndItsPiecesCannotBeMoved() {
+        val vm = GameViewModel(MemoryStore(), uiContext = Dispatchers.Unconfined, rivalPauseMs = 600)
+        vm.newGameAgainst(Mode.STANDARD, "", Side.BLACK, Level.GENTLE)
+        assertTrue("Black sits below", vm.flipped)
+        vm.tap("e2", "e4")
+        assertEquals("only the computer moves White", 0, vm.game!!.log.size)
+        vm.await("begin") { it.toMove == Side.BLACK }
+        vm.resign(Side.WHITE); vm.agreeDraw()
+        assertNull("the computer neither resigns nor agrees by the player's hand", vm.game!!.result)
+        vm.resign(Side.BLACK)
+        assertEquals(Side.WHITE, vm.game!!.result!!.winner)
+    }
+
+    @Test
+    fun theComputerGoesOnAfterTheAppWasClosed() {
+        val g = Rules.newGame(Mode.STANDARD, "Ada", "Computer").copy(rival = Rival(Side.WHITE, Level.FAIR))
+        val vm = against(MemoryStore(SaveData(game = g)))
+        vm.await("go on") { it.toMove == Side.BLACK }
+    }
+
+    /** Every mode, with dice and perks: the computer plays itself out of nothing the rules do not allow. */
+    @Test
+    fun theComputerKnowsEveryMode() {
+        for (mode in Mode.entries) {
+            val vm = against()
+            vm.newGameAgainst(mode, "", Side.WHITE, Level.GENTLE)
+            repeat(12) {
+                vm.await("finish its turn in $mode") { it.result != null || !it.rivalToAct || vm.rollReveal != null }
+                if (vm.rollReveal != null) { vm.dismissRoll(); return@repeat }
+                val g = vm.game!!
+                when {
+                    g.result != null -> return@repeat
+                    g.pendingRoll != null -> { vm.roll(4); vm.dismissRoll() }
+                    g.pendingPerk != null -> vm.choosePerk(g.perkOffer.first())
+                    else -> { val m = Rules.allLegalMoves(g).let { all -> all.firstOrNull { Rules.isCapture(g, it) } ?: all.first() }; vm.onSquareTapped(m.from); vm.onSquareTapped(m.rookFrom ?: m.to); vm.choosePromotion(vm.promotionChoices?.first()) }
+                }
+            }
+            vm.close()
+        }
+    }
+
+    @Test
+    fun gentleVariesItsMoves() {
+        var g = Rules.newGame(Mode.STANDARD, seed = 1)
+        for ((f, t) in listOf("e2" to "e4", "d7" to "d5", "f1" to "b5")) g = Rules.play(g, Rules.legalMovesFrom(g, sq(f)).first { it.to == sq(t) })
+        val random = kotlin.random.Random(5)
+        val seen = (1..12).map { Engine.choose(g, Level.GENTLE, 400, random)!!.text }.toSet()
+        assertTrue("$seen", seen.size > 1)
     }
 }

@@ -3,6 +3,7 @@ package com.emotionalchess.engine
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -76,6 +77,26 @@ object Engine {
             }
         }
         return Hint(best, describe(s, best), bestScore, reached)
+    }
+
+    /**
+     * What the computer does as a player of [level]: its best action or, at the easier levels, any that is not much worse.
+     * It never passes over a win that it sees.
+     */
+    fun choose(s: GameState, level: Level, budgetMs: Long = 1500, random: Random = Random.Default): Hint? {
+        if (level.slack == 0) return bestAction(s, budgetMs, level.depth)
+        val all = actions(s)
+        if (all.isEmpty()) return null
+        val deadline = TimeSource.Monotonic.markNow() + budgetMs.milliseconds
+        var scored = all.map { it to 0 }
+        var reached = 0
+        for (depth in 1..level.depth) {
+            // Each with the whole window, as the scores of all of them count and not only the best.
+            try { scored = order(s, all).map { it to valueOf(s, apply(s, it), depth - 1, -INF, INF, 1, deadline) }; reached = depth } catch (_: Timeout) { break }
+        }
+        val best = scored.maxOf { it.second }
+        val (action, score) = scored.filter { it.second >= if (best > MATE - 1000) best else best - level.slack }.random(random)
+        return Hint(action, describe(s, action), score, reached)
     }
 
     /** Value of [child] for the side to move in [parent]: the same side may move again (bonus move, perk pick). */
