@@ -100,6 +100,17 @@ data class Move(
 @Serializable
 data class GameResult(val winner: Side?, val reason: String)
 
+/** How well the computer plays: how far it looks ahead, and how much worse than its best a move may be that it still makes, in centipawns. */
+@Serializable
+enum class Level(val label: String, val about: String, val depth: Int, val slack: Int) {
+    GENTLE("Gentle", "Sees one move ahead and is often careless.", 1, 140),
+    FAIR("Fair", "Sees your answer coming, and slips now and then.", 2, 40),
+    SHARP("Sharp", "Takes its time and always makes the best move it finds.", 8, 0),
+}
+
+@Serializable
+data class Rival(val side: Side, val level: Level)
+
 /** A piece that left the board: captured, exploded, or died of despair or plague. [side] is its owner. */
 @Serializable
 data class Fallen(val side: Side, val kind: Kind, val despair: Boolean = false)
@@ -147,7 +158,12 @@ data class GameState(
     val hintsAllowed: Int = 3,
     val whiteHints: Int = 0,
     val blackHints: Int = 0,
+    /** The computer, when it plays one side. */
+    val rival: Rival? = null,
 ) {
+    /** Whether the computer has to act now. */
+    val rivalToAct: Boolean get() = rival != null && result == null && toMove == rival.side
+
     fun playerName(side: Side): String = if (side == Side.WHITE) whiteName else blackName
     fun checksBy(side: Side): Int = if (side == Side.WHITE) whiteChecks else blackChecks
     fun hintsUsed(side: Side): Int = if (side == Side.WHITE) whiteHints else blackHints

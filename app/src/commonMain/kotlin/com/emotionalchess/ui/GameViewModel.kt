@@ -3,15 +3,18 @@ package com.emotionalchess.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.emotionalchess.engine.Action
 import com.emotionalchess.engine.Engine
 import com.emotionalchess.engine.GameState
 import com.emotionalchess.engine.Hint
 import com.emotionalchess.engine.History
 import com.emotionalchess.engine.Kind
+import com.emotionalchess.engine.Level
 import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Mood
 import com.emotionalchess.engine.Move
 import com.emotionalchess.engine.Perk
+import com.emotionalchess.engine.Rival
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.engine.Side
 import com.emotionalchess.engine.Snapshot
@@ -27,6 +30,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
@@ -34,6 +38,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
+import kotlin.time.TimeSource
 
 /** An online game this page was part of, so a reload (common on phones) can pick it up again. */
 @Serializable
@@ -145,6 +150,8 @@ class GameViewModel(
     private val uiContext: CoroutineContext = mainOrUnconfined(),
     /** Online (web) games are picked up again after a reload. Nearby links end with the app. */
     private val resumeLinks: Boolean = linkStyle == LinkStyle.ONLINE,
+    /** The least time the computer takes for a move. */
+    private val rivalPauseMs: Long = 900,
 ) {
     /** Whether this platform can link two devices (Android, over Nearby). */
     val canLink: Boolean get() = linkFactory != null
@@ -177,6 +184,11 @@ class GameViewModel(
     private var hintJob: Job? = null
     private var hintRequest = 0L
 
+    /** What the computer did last, for the player to do on the real board. */
+    var rivalMove by mutableStateOf<String?>(null)
+        private set
+    private var rivalJob: Job? = null
+
     /** Two-phone game, or null when both players share this phone. */
     var online by mutableStateOf<OnlineState?>(null)
         private set
@@ -197,6 +209,7 @@ class GameViewModel(
             canUndo = undoStack.isNotEmpty()
             flipped = data.flipped
             data.link?.takeIf { resumeLinks }?.let(::resume)
+            letRivalAct()
         }
     }
 
@@ -235,20 +248,35 @@ class GameViewModel(
 
     // ----------------------------------------------------------- actions
 
-    fun newGame(mode: Mode, white: String, black: String, hints: Int = 3) {
+    fun newGame(mode: Mode, white: String, black: String, hints: Int = 3) = begin(Rules.newGame(mode, white, black, hints = hints))
+
+    /** A game against the computer. [side] is the player's; null = at random. */
+    fun newGameAgainst(mode: Mode, name: String, side: Side?, level: Level, hints: Int = 3) {
+        val mine = side ?: if (Random.nextBoolean()) Side.WHITE else Side.BLACK
+        val me = name.ifBlank { "You" }
+        begin(
+            Rules.newGame(mode, if (mine == Side.WHITE) me else COMPUTER, if (mine == Side.BLACK) me else COMPUTER, hints = hints).copy(rival = Rival(mine.other, level)),
+        )
+    }
+
+    private fun begin(fresh: GameState) {
         clearHint()
-        game = Rules.newGame(mode, white, black, hints = hints)
+        rivalMove = null
+        game = fresh
         undoStack = emptyList()
         selected = null
-        flipped = false
+        flipped = fresh.rival?.side == Side.WHITE
         showResult = true
         rollReveal = null
         persist()
+        letRivalAct()
     }
 
     fun closeGame() {
         leaveOnline()
         clearHint()
+        rivalJob?.cancel()
+        rivalMove = null
         game = null
         undoStack = emptyList()
         selected = null
@@ -258,7 +286,7 @@ class GameViewModel(
 
     /** In a two-phone game, only the player whose turn it is may act, and only while connected. */
     fun myTurn(g: GameState? = game): Boolean {
-        if (g == null) return false
+        if (g == null || g.rivalToAct) return false
         val o = online ?: return true
         return o.phase == LinkPhase.PLAYING && o.mySide == g.toMove
     }
@@ -298,7 +326,36 @@ class GameViewModel(
         act(NetAction.Roll(roll ?: Random.nextInt(1, 7), animated = roll == null))
     }
 
-    fun dismissRoll() { rollReveal = null }
+    fun dismissRoll() {
+        rollReveal = null
+        letRivalAct()
+    }
+
+    /** If it is the computer's turn, it thinks in the background and then acts. Every change to the game ends in a call of this. */
+    private fun letRivalAct() {
+        rivalJob?.cancel()
+        val g = game ?: return
+        val rival = g.rival ?: return
+        // The player looks at a die first.
+        if (!g.rivalToAct || rollReveal != null) return
+        rivalJob = hintScope.launch {
+            val began = TimeSource.Monotonic.markNow()
+            val action = if (g.pendingRoll != null) null else runCatching { Engine.choose(g, rival.level, hintBudgetMs) }.getOrNull() ?: return@launch
+            // An answer at once would be over before the player has looked up.
+            delay((rivalPauseMs - began.elapsedNow().inWholeMilliseconds).coerceAtLeast(0))
+            withContext(uiContext) {
+                if (game !== g) return@withContext
+                // A psychopath that strikes again adds to its first move.
+                fun told() = listOfNotNull(rivalMove, action?.text).joinToString(", then ")
+                when (val a = action?.action) {
+                    null -> act(NetAction.Roll(Random.nextInt(1, 7), animated = true))
+                    is Action.Play -> { rivalMove = told(); act(NetAction.Play(a.move)) }
+                    is Action.Heal -> { rivalMove = told(); act(NetAction.Heal(a.square)) }
+                    is Action.Pick -> act(NetAction.Pick(a.perk))
+                }
+            }
+        }
+    }
 
     fun choosePerk(perk: Perk) {
         val g = game ?: return
@@ -344,13 +401,13 @@ class GameViewModel(
     fun resign(side: Side) {
         val g = game ?: return
         val o = online
-        if (g.result != null || (o != null && (o.mySide != side || o.phase != LinkPhase.PLAYING))) return
+        if (g.result != null || g.rival?.side == side || (o != null && (o.mySide != side || o.phase != LinkPhase.PLAYING))) return
         act(NetAction.Resign(side))
     }
 
     fun agreeDraw() {
         val g = game ?: return
-        if (g.result == null && online == null) act(NetAction.Draw)
+        if (g.result == null && online == null && g.rival == null) act(NetAction.Draw)
     }
 
     fun dismissResult() { showResult = false }
@@ -359,12 +416,17 @@ class GameViewModel(
         // Two phones would disagree about the position, so there is no undo between phones.
         if (undoStack.isEmpty() || online != null) return
         clearHint()
-        game = undoStack.last()
-        undoStack = undoStack.dropLast(1)
+        // With the computer, back to where the player had the choice, and not to where it would only do the same again.
+        do {
+            game = undoStack.last()
+            undoStack = undoStack.dropLast(1)
+        } while (game?.rivalToAct == true && undoStack.isNotEmpty())
+        rivalMove = null
         selected = game?.bonusSquare
         rollReveal = null
         showResult = true
         persist()
+        letRivalAct()
     }
 
     fun flip() {
@@ -398,6 +460,7 @@ class GameViewModel(
     private fun commit(next: GameState, haptics: Boolean = true) {
         clearHint()
         val before = game
+        if (before?.rivalToAct == false) rivalMove = null
         before?.let { undoStack = (undoStack + it).takeLast(MAX_UNDO) }
         game = next
         selected = next.bonusSquare
@@ -412,6 +475,7 @@ class GameViewModel(
             feedback = Feedback(++feedbackSeq, kind)
         }
         persist()
+        letRivalAct()
     }
 
     // ----------------------------------------------------------- two phones
@@ -629,6 +693,7 @@ class GameViewModel(
         }
 
         private const val MAX_UNDO = 150
+        const val COMPUTER = "Computer"
         private const val NO_LINK = "Two-phone play is not available on this device."
     }
 }

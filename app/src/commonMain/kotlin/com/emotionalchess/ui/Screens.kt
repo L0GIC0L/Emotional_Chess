@@ -106,6 +106,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.emotionalchess.engine.Action
 import com.emotionalchess.engine.GameState
 import com.emotionalchess.engine.Kind
+import com.emotionalchess.engine.Level
 import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.ModeGroup
 import com.emotionalchess.engine.Mood
@@ -150,7 +151,7 @@ fun App(vm: GameViewModel, look: LookModel, joinCode: String? = null) {
                     which == 2 && game != null -> GameScreen(vm, game, onSettings = { settings = true })
                     which == 1 && vm.online != null -> LobbyScreen(vm)
                     which == 0 -> NewGameScreen(
-                        onStart = vm::newGame, onHost = vm::hostGame, onJoin = vm::joinGame,
+                        onStart = vm::newGame, onStartAgainst = vm::newGameAgainst, onHost = vm::hostGame, onJoin = vm::joinGame,
                         twoPhonesAvailable = vm.canLink, joinCode = joinCode, onSettings = { settings = true },
                     )
                 }
@@ -166,7 +167,10 @@ fun NewGameScreen(
     onStart: (Mode, String, String, Int) -> Unit,
     onHost: (Mode, String, Int, Side?) -> Unit = { _, _, _, _ -> },
     onJoin: (String, String?) -> Unit = { _, _ -> },
+    /** Against the computer: the mode, the player's name and side, how well it plays, and hints. */
+    onStartAgainst: (Mode, String, Side?, Level, Int) -> Unit = { _, _, _, _, _ -> },
     startWithTwoPhones: Boolean = false,
+    startWithComputer: Boolean = false,
     twoPhonesAvailable: Boolean = true,
     /** Online: a room code from an invitation link. */
     joinCode: String? = null,
@@ -177,6 +181,8 @@ fun NewGameScreen(
     var black by rememberSaveable { mutableStateOf("") }
     var hints by rememberSaveable { mutableIntStateOf(3) }
     var twoPhones by rememberSaveable { mutableStateOf(startWithTwoPhones || joinCode != null) }
+    var computer by rememberSaveable { mutableStateOf(startWithComputer) }
+    var level by rememberSaveable { mutableStateOf(Level.FAIR) }
     var code by rememberSaveable { mutableStateOf(joinCode ?: "") }
     val onlineStyle = linkStyle == LinkStyle.ONLINE
     var myName by rememberSaveable { mutableStateOf("") }
@@ -198,13 +204,33 @@ fun NewGameScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            if (twoPhonesAvailable) {
-                SectionLabel("Play on")
-                Choice(
-                    if (onlineStyle) listOf(false to "💻 This device", true to "🌐 Online")
-                    else listOf(false to "📱 One phone", true to "📱📱 Two phones"),
-                    twoPhones,
-                ) { twoPhones = it }
+            SectionLabel("Play")
+            Choice(
+                listOfNotNull(
+                    Table.HERE to if (onlineStyle || !twoPhonesAvailable) "One device" else "One phone",
+                    (Table.LINKED to if (onlineStyle) "Online" else "Two phones").takeIf { twoPhonesAvailable },
+                    Table.COMPUTER to "Computer",
+                ),
+                if (computer) Table.COMPUTER else if (players) Table.HERE else Table.LINKED,
+            ) { computer = it == Table.COMPUTER; twoPhones = it == Table.LINKED }
+            if (computer) {
+                Text(
+                    "The computer plays the other side, by the rules of every mode. Make its moves on your board, or play in the app alone.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(),
+                )
+                SectionLabel("How well it plays")
+                Choice(Level.entries.map { it to it.label }, level) { level = it }
+                Text(level.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+                SectionLabel("You")
+                OutlinedTextField(
+                    myName, { myName = it },
+                    label = { Text("Your name") },
+                    singleLine = true,
+                    shape = corner(16.dp),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Choice(listOf(Side.WHITE to "⚪ White", Side.BLACK to "⚫ Black", null to "🎲 Random"), mySide) { mySide = it }
             }
             if (twoPhones && twoPhonesAvailable) {
                 Text(
@@ -245,7 +271,7 @@ fun NewGameScreen(
             }
         }
         val details = @Composable {
-            if (players) {
+            if (players && !computer) {
                 SectionLabel("Players")
                 PlayerField(white, { white = it }, Side.WHITE, ImeAction.Next)
                 PlayerField(black, { black = it }, Side.BLACK, ImeAction.Done)
@@ -288,7 +314,9 @@ fun NewGameScreen(
                     }
                 }
             } else {
-                StartButton("Begin · ${mode.emoji} ${mode.title}") { onStart(mode, white.trim(), black.trim(), hints) }
+                StartButton("Begin · ${mode.emoji} ${mode.title}") {
+                    if (computer) onStartAgainst(mode, myName.trim(), mySide, level, hints) else onStart(mode, white.trim(), black.trim(), hints)
+                }
             }
             TextButton(onClick = { showRules = true }) {
                 Icon(AppIcons.MenuBook, null)
@@ -299,6 +327,9 @@ fun NewGameScreen(
     }
     if (showRules) RulesSheet(mode) { showRules = false }
 }
+
+/** Who sits on the other side: a friend at this device, one at their own, or the computer. */
+private enum class Table { HERE, LINKED, COMPUTER }
 
 @Composable
 private fun <T> Choice(options: List<Pair<T, String>>, value: T, onChange: (T) -> Unit) =
@@ -494,7 +525,7 @@ fun GameScreen(vm: GameViewModel, game: GameState, onSettings: () -> Unit = {}) 
                                 )
                             } else {
                                 DropdownMenuItem(
-                                    text = { Text("Resign / draw…") },
+                                    text = { Text(if (game.rival != null) "Resign" else "Resign / draw…") },
                                     leadingIcon = { Icon(AppIcons.Flag, null) },
                                     enabled = game.result == null,
                                     onClick = { menu = false; confirmResign = true },
@@ -596,12 +627,13 @@ fun GameScreen(vm: GameViewModel, game: GameState, onSettings: () -> Unit = {}) 
     if (confirmResign && online == null) AlertDialog(
         onDismissRequest = { confirmResign = false },
         title = { Text("End the game") },
-        text = { Text("Record a resignation or an agreed draw.") },
+        text = { Text(if (game.rival != null) "The computer wins the game." else "Record a resignation or an agreed draw.") },
         confirmButton = {
             Column(horizontalAlignment = Alignment.End) {
-                TextButton(onClick = { confirmResign = false; vm.resign(Side.WHITE) }) { Text("${game.whiteName} (White) resigns") }
-                TextButton(onClick = { confirmResign = false; vm.resign(Side.BLACK) }) { Text("${game.blackName} (Black) resigns") }
-                TextButton(onClick = { confirmResign = false; vm.agreeDraw() }) { Text("Agree a draw") }
+                for (side in Side.entries) if (game.rival?.side != side) {
+                    TextButton(onClick = { confirmResign = false; vm.resign(side) }) { Text("${game.playerName(side)} (${side.label}) resigns") }
+                }
+                if (game.rival == null) TextButton(onClick = { confirmResign = false; vm.agreeDraw() }) { Text("Agree a draw") }
                 TextButton(onClick = { confirmResign = false }) { Text("Cancel") }
             }
         },
@@ -718,7 +750,8 @@ private fun StatusBanner(vm: GameViewModel, game: GameState) {
             "😈", "$name strikes again",
             "The psychopath on ${Rules.squareName(game.bonusSquare)} must move again.", moodColor(Mood.PSYCHOPATH)!!,
         )
-        Rules.inCheck(game) -> Status("⚔️", "Check!", "$name must protect the king.", scheme.error)
+        game.rivalToAct -> Status("🤖", "$name is thinking", "Make your move on the board meanwhile.", scheme.secondary)
+        Rules.inCheck(game) -> Status("⚔️", "Check!", vm.rivalMove?.let { "$it. " }.orEmpty() + "$name must protect the king.", scheme.error)
         online != null && !mine -> Status(
             if (game.toMove == Side.WHITE) "⚪" else "⚫",
             "$name to move",
@@ -727,8 +760,8 @@ private fun StatusBanner(vm: GameViewModel, game: GameState) {
         )
         else -> Status(
             if (game.toMove == Side.WHITE) "⚪" else "⚫",
-            if (online != null) "Your move" else "$name to move",
-            turnDetail(game),
+            if (online != null || game.rival != null) "Your move" else "$name to move",
+            vm.rivalMove?.let { "🤖 $it. " }.orEmpty() + turnDetail(game),
             scheme.secondary,
         )
     }

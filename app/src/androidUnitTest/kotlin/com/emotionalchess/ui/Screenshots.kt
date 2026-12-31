@@ -229,6 +229,10 @@ class Screenshots {
         EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }, startWithTwoPhones = true) } }
     }
 
+    @Test fun computerSetup() = paparazzi.snapshot {
+        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }, startWithComputer = true) } }
+    }
+
     private fun linkedPair(): Pair<GameViewModel, GameViewModel> {
         val net = com.emotionalchess.net.FakeNetwork()
         val a = net.newLink()
