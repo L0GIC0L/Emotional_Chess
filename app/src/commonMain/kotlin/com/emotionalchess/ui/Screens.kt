@@ -88,6 +88,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -115,6 +116,7 @@ import com.emotionalchess.engine.Move
 import com.emotionalchess.engine.Perk
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.engine.Side
+import com.emotionalchess.record.Record
 import com.emotionalchess.ui.settings.SettingsScreen
 
 @Composable
@@ -127,7 +129,8 @@ fun App(vm: GameViewModel, look: LookModel, joinCode: String? = null) {
     LaunchedEffect(game != null) { if (game != null) screens.removeState(0) }
     Box(Modifier.fillMaxSize().background(LocalBackdrop.current)) {
         val screen = when {
-            settings -> 3
+            settings -> 4
+            vm.review != null -> 3
             vm.game != null -> 2
             vm.online != null -> 1
             else -> 0
@@ -148,12 +151,14 @@ fun App(vm: GameViewModel, look: LookModel, joinCode: String? = null) {
         ) { which ->
             screens.SaveableStateProvider(which) {
                 when {
-                    which == 3 -> SettingsScreen(look.prefs, look::change) { settings = false }
+                    which == 4 -> SettingsScreen(look.prefs, look::change) { settings = false }
+                    which == 3 -> vm.review?.let { ReviewScreen(vm, it) }
                     which == 2 && game != null -> GameScreen(vm, game, onSettings = { settings = true })
                     which == 1 && vm.online != null -> LobbyScreen(vm)
                     which == 0 -> NewGameScreen(
                         onStart = vm::newGame, onStartAgainst = vm::newGameAgainst, onHost = vm::hostGame, onJoin = vm::joinGame,
                         twoPhonesAvailable = vm.canLink, joinCode = joinCode, onSettings = { settings = true },
+                        games = vm.games, onLookBack = vm::lookBack,
                     )
                 }
             }
@@ -176,6 +181,9 @@ fun NewGameScreen(
     /** Online: a room code from an invitation link. */
     joinCode: String? = null,
     onSettings: () -> Unit = {},
+    /** Games that ended, the newest first. */
+    games: List<Record> = emptyList(),
+    onLookBack: (Record) -> Unit = {},
 ) {
     var mode by rememberSaveable { mutableStateOf(Mode.STANDARD) }
     var white by rememberSaveable { mutableStateOf("") }
@@ -285,6 +293,7 @@ fun NewGameScreen(
                 Choice(Pace.entries.map { it to it.label }, pace) { pace = it }
                 Text(pace.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
             }
+            if (games.isNotEmpty()) LastGames(games, onLookBack)
             nearby.denied?.let { Text("⚠️ $it", color = MaterialTheme.colorScheme.error) }
         }
 
@@ -392,7 +401,7 @@ private fun HeroTile(kind: Kind, side: Side, mood: Mood, light: Boolean) {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+internal fun SectionLabel(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelLarge,
@@ -538,6 +547,11 @@ fun GameScreen(vm: GameViewModel, game: GameState, onSettings: () -> Unit = {}) 
                                     onClick = { menu = false; confirmResign = true },
                                 )
                             }
+                            if (vm.canLookBack) DropdownMenuItem(
+                                text = { Text("Look back at the game") },
+                                leadingIcon = { Icon(AppIcons.Replay, null) },
+                                onClick = { menu = false; vm.lookBack() },
+                            )
                             DropdownMenuItem(
                                 text = { Text("New game") },
                                 leadingIcon = { Icon(Icons.Default.Refresh, null) },
@@ -601,7 +615,7 @@ fun GameScreen(vm: GameViewModel, game: GameState, onSettings: () -> Unit = {}) 
     }
     if (game.result != null && vm.showResult && vm.rollReveal == null) {
         Dialog(onDismissRequest = vm::dismissResult) {
-            ReportCard(game, onNewGame = vm::closeGame, onUndo = if (vm.online == null) vm::undo else null, onViewBoard = vm::dismissResult)
+            ReportCard(game, onNewGame = vm::closeGame, onUndo = if (vm.online == null) vm::undo else null, onViewBoard = vm::dismissResult, onLookBack = if (vm.canLookBack) ({ vm.lookBack() }) else null)
         }
     }
     if (confirmNew) AlertDialog(
@@ -1006,10 +1020,16 @@ private fun PieceCard(vm: GameViewModel, game: GameState, sq: Int?) {
 }
 
 @Composable
-private fun MoveLog(game: GameState, modifier: Modifier) {
+internal fun MoveLog(
+    game: GameState,
+    modifier: Modifier,
+    /** How many lines have happened, when an ended game is looked through. */
+    until: Int = game.log.size,
+    onLine: ((Int) -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     val state = rememberLazyListState()
-    LaunchedEffect(game.log.size) { if (game.log.isNotEmpty()) state.animateScrollToItem(game.log.size - 1) }
+    LaunchedEffect(until) { if (game.log.isNotEmpty()) state.animateScrollToItem((if (onLine == null) until - 1 else until - 3).coerceAtLeast(0)) }
     Column(
         modifier
             .fillMaxWidth()
@@ -1017,7 +1037,7 @@ private fun MoveLog(game: GameState, modifier: Modifier) {
             .background(scheme.surfaceContainerLow.copy(alpha = 0.8f))
             .padding(start = 14.dp, end = 14.dp, top = 10.dp),
     ) {
-        Text("THE STORY SO FAR", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp, color = scheme.secondary)
+        Text(if (onLine == null) "THE STORY SO FAR" else "THE STORY", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp, color = scheme.secondary)
         if (game.log.isEmpty()) {
             Text(
                 "Nothing has happened yet. Nobody has hurt anybody.",
@@ -1026,12 +1046,12 @@ private fun MoveLog(game: GameState, modifier: Modifier) {
             )
         }
         LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)) {
-            val latest = game.log.indexOfLast { !it.startsWith(" ") }
+            val latest = game.log.take(until).indexOfLast { !it.startsWith(" ") }
             itemsIndexed(game.log, key = { i, _ -> i }) { i, line ->
                 if (line.startsWith(" ")) {
                     Text(
                         line.trim(), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                        modifier = Modifier.animateItem().padding(start = 20.dp, bottom = 2.dp),
+                        modifier = Modifier.animateItem().alpha(if (i < until) 1f else 0.5f).padding(start = 20.dp, bottom = 2.dp),
                     )
                 } else {
                     // The latest move stands on a pill.
@@ -1039,7 +1059,7 @@ private fun MoveLog(game: GameState, modifier: Modifier) {
                     Text(
                         line, fontFamily = FontFamily.Monospace, fontSize = 14.sp,
                         color = if (i == latest) scheme.onSecondaryContainer else scheme.onSurface,
-                        modifier = Modifier.animateItem().background(pill, CircleShape).padding(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.animateItem().clip(CircleShape).background(pill).then(if (onLine != null) Modifier.clickable { onLine(i) } else Modifier).alpha(if (i < until) 1f else 0.5f).padding(horizontal = 10.dp, vertical = 2.dp),
                     )
                 }
             }
@@ -1081,7 +1101,7 @@ fun PieceTile(kind: Kind, side: Side, size: Dp, modifier: Modifier = Modifier) {
 /** End of game: the result plus how everybody felt along the way. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReportCard(game: GameState, onNewGame: () -> Unit, onUndo: (() -> Unit)?, onViewBoard: () -> Unit) {
+fun ReportCard(game: GameState, onNewGame: () -> Unit, onUndo: (() -> Unit)?, onViewBoard: () -> Unit, onLookBack: (() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val result = game.result ?: return
     Surface(shape = corner(28.dp), color = scheme.surfaceContainerHigh) {
@@ -1164,6 +1184,7 @@ fun ReportCard(game: GameState, onNewGame: () -> Unit, onUndo: (() -> Unit)?, on
             }
             Spacer(Modifier.height(16.dp))
             Button(onClick = onNewGame, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("New game", fontSize = 17.sp) }
+            if (onLookBack != null) OutlinedButton(onClick = onLookBack, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(48.dp)) { Text("Look back at the game") }
             Row {
                 if (onUndo != null) TextButton(onClick = onUndo) { Text("Undo last move") }
                 TextButton(onClick = onViewBoard) { Text("View board") }

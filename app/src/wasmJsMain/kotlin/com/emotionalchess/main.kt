@@ -23,6 +23,7 @@ import com.emotionalchess.ui.LocalBackdrop
 import com.emotionalchess.ui.LookModel
 import com.emotionalchess.ui.WebFonts
 import com.emotionalchess.net.PeerJsLink
+import com.emotionalchess.record.GameBook
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.await
@@ -50,7 +51,7 @@ private fun clearHash(): Unit = js("history.replaceState(null, '', window.locati
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
-    val game = GameViewModel(JsonGameStore(BrowserStorage("emotional-chess-game")), linkFactory = { PeerJsLink() })
+    val game = GameViewModel(JsonGameStore(BrowserStorage("emotional-chess-game")), linkFactory = { PeerJsLink() }, book = GameBook(BrowserStorage("emotional-chess-games")))
     val look = LookModel(BrowserStorage("emotional-chess-look"))
     val joinCode = invitationCode()
     // Following an invitation replaces whatever game was open, unless this page is already in that room.

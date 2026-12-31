@@ -132,6 +132,11 @@ Choose **Computer** on the start screen, a level (gentle, fair or sharp) and you
 picked, rolls its own dice and picks its own perks. After each of its moves the app says what to do on the real board. Undo
 takes back your last move together with its answer. What comes next is in the [roadmap](ROADMAP.md).
 
+## Looking back
+
+When a game is over, **Look back at the game** goes through it position by position. Touch a line of the story to go to that move.
+The last 30 games are kept on the device, at the end of the start screen. The share button writes a game as PGN, which other chess programs read, or tells it in words for the modes with feelings.
+
 ## The clock
 
 Choose **Clock** on the start screen, from 3 minutes with 2 seconds a move up to 30 minutes, on one device or against the computer.
