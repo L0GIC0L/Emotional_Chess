@@ -5,6 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class EngineTest {
     private fun sq(name: String) = Rules.sq(name[0] - 'a', name[1] - '1')
@@ -84,5 +85,83 @@ class EngineTest {
             assertTrue("$mode hint ${hint!!.text} is legal", m in Rules.legalMovesFrom(g, m.from))
             println("$mode: ${hint.text} (depth ${hint.depth}, $ms ms)")
         }
+    }
+
+    @Test
+    fun seesAMateInTwo() {
+        val g = position(
+            Mode.STANDARD, Side.WHITE,
+            "g1" to w(Kind.KING), "a7" to w(Kind.ROOK), "b1" to w(Kind.ROOK), "h8" to b(Kind.KING), "e2" to b(Kind.QUEEN),
+        )
+        val hint = Engine.bestAction(g, budgetMs = 5000)!!
+        assertEquals(hint.text, sq("b8"), move(hint)!!.to)
+        assertTrue(hint.score > 900_000)
+    }
+
+    /** What the search plays in its head must be what happens on the board. */
+    @Test
+    fun aTurnInTheHeadIsTheSameAsOnTheBoard() {
+        for (mode in Mode.entries) for (seed in 1L..6L) {
+            val random = Random(seed)
+            var g = Rules.newGame(mode, seed = seed)
+            repeat(90) {
+                if (g.result != null) return@repeat
+                if (g.pendingRoll != null) { g = Rules.applyRoll(g, random.nextInt(1, 7)); return@repeat }
+                val acts = Engine.actions(g)
+                assertEquals("$mode", acts.filterIsInstance<Action.Play>().map { it.move }, (0 until 64).flatMap { Rules.legalMovesFrom(g, it) })
+                val sharp = acts.filterIsInstance<Action.Play>().map { it.move }.filter { Rules.isCapture(g, it) || it.promotion == Kind.QUEEN }
+                assertEquals("$mode", sharp, Rules.allLegalMoves(g, sharp = true))
+                val a = acts.random(random)
+                val real = Engine.apply(g, a, fast = false)
+                val thought = Engine.apply(g.copy(log = emptyList(), positions = emptyList()), a)
+                assertEquals("$mode", listOf(real.board, real.toMove, real.epSquare, real.bonusSquare, real.pendingRoll, real.pendingPerk), listOf(thought.board, thought.toMove, thought.epSquare, thought.bonusSquare, thought.pendingRoll, thought.pendingPerk))
+                assertTrue("nothing is written down", thought.positions.isEmpty())
+                g = real
+            }
+        }
+    }
+
+    /** With the colors changed over, a position is worth the same to whoever is to move. */
+    @Test
+    fun bothSidesAreJudgedAlike() {
+        for (mode in Mode.entries.filter { it != Mode.RACING_KINGS }) for (seed in 1L..8L) {
+            val random = Random(seed)
+            var g = Rules.newGame(mode, seed = seed)
+            repeat(40) {
+                if (g.result != null) return@repeat
+                if (g.pendingRoll != null) { g = Rules.applyRoll(g, random.nextInt(1, 7)); return@repeat }
+                g = Engine.apply(g, Engine.actions(g).random(random), fast = false)
+                val turned = g.copy(
+                    board = List(64) { i -> g.board[i xor 56]?.let { it.copy(side = it.side.other) } }, toMove = g.toMove.other,
+                    whiteChecks = g.blackChecks, blackChecks = g.whiteChecks,
+                )
+                assertEquals("$mode", Engine.evaluate(g), Engine.evaluate(turned))
+            }
+        }
+    }
+
+    @Test
+    fun doesNotGoRoundInCirclesWhenAhead() {
+        var g = position(
+            Mode.STANDARD, Side.WHITE,
+            "e1" to w(Kind.KING), "d1" to w(Kind.QUEEN), "a1" to w(Kind.ROOK), "a2" to w(Kind.PAWN), "h7" to b(Kind.KING), "g7" to b(Kind.PAWN),
+        )
+        var turns = 0
+        val random = Random(1)
+        while (g.result == null && turns++ < 80) g = Engine.apply(g, if (g.toMove == Side.WHITE) Engine.bestAction(g, budgetMs = 5000, maxDepth = 3)!!.action else Engine.actions(g).random(random), fast = false)
+        assertEquals(g.result.toString(), Side.WHITE, g.result?.winner)
+    }
+
+    @Test
+    fun theBookIsForPlainChessOnly() {
+        val first = List(40) { Book.move(Rules.newGame(Mode.STANDARD), Random(it)) }
+        assertTrue("not every game begins alike", first.toSet().size >= 3)
+        assertTrue(Mode.entries.filter { it != Mode.STANDARD }.all { Book.move(Rules.newGame(it, seed = 1), Random(1)) == null })
+        // The computer follows it on both sides, and goes on by itself where it ends.
+        var g = Rules.newGame(Mode.STANDARD)
+        var known = 0
+        while (true) { val m = Book.move(g, Random(known)) ?: break; assertTrue(m in Rules.legalMovesFrom(g, m.from)); g = Rules.play(g, m); known++ }
+        assertTrue("$known", known in 7..16)
+        assertNotNull(Engine.choose(g, Level.SHARP, budgetMs = 100))
     }
 }
