@@ -84,7 +84,7 @@ class Screenshots {
     private fun vmFor(game: GameState, select: String? = null): GameViewModel {
         val vm = GameViewModel(object : GameStore {
             override fun load() = SaveData(game = game)
-            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) = Unit
+            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) = Unit
         }, uiContext = Dispatchers.Unconfined)
         if (select != null) vm.onSquareTapped(sq(select))
         return vm
@@ -113,7 +113,7 @@ class Screenshots {
     @Test fun midGameCandlelight() = paparazzi.snapshot { Themed(vmFor(sampleGame(), select = "f3"), candlelight) }
 
     @Test fun newGameDark() = paparazzi.snapshot {
-        EmotionalChessTheme(dark) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }) } }
+        EmotionalChessTheme(dark) { Backdrop { NewGameScreen(onStart = { _, _, _, _, _ -> }) } }
     }
 
     @Test fun settings() = paparazzi.snapshot {
@@ -121,7 +121,7 @@ class Screenshots {
     }
 
     @Test fun newGame() = paparazzi.snapshot {
-        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }) } }
+        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _, _ -> }) } }
     }
 
     @Test fun midGame() = paparazzi.snapshot {
@@ -160,7 +160,7 @@ class Screenshots {
         paparazzi.unsafeUpdateConfig(
             DeviceConfig.PIXEL_6.copy(screenWidth = 2208, screenHeight = 1840, orientation = ScreenOrientation.LANDSCAPE)
         )
-        paparazzi.snapshot { EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }) } } }
+        paparazzi.snapshot { EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _, _ -> }) } } }
     }
 
     @Test fun unfolded() {
@@ -226,11 +226,11 @@ class Screenshots {
     // ------------------------------------------------------------------ two phones
 
     @Test fun twoPhoneSetup() = paparazzi.snapshot {
-        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }, startWithTwoPhones = true) } }
+        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _, _ -> }, startWithTwoPhones = true) } }
     }
 
     @Test fun computerSetup() = paparazzi.snapshot {
-        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _ -> }, startWithComputer = true) } }
+        EmotionalChessTheme(light) { Backdrop { NewGameScreen(onStart = { _, _, _, _, _ -> }, startWithComputer = true) } }
     }
 
     private fun linkedPair(): Pair<GameViewModel, GameViewModel> {
@@ -239,7 +239,7 @@ class Screenshots {
         val b = net.newLink()
         val noSave = object : GameStore {
             override fun load(): SaveData? = null
-            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) = Unit
+            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) = Unit
         }
         val host = GameViewModel(noSave, linkFactory = { a }, uiContext = Dispatchers.Unconfined)
         val guest = GameViewModel(noSave, linkFactory = { b }, uiContext = Dispatchers.Unconfined)
@@ -260,7 +260,7 @@ class Screenshots {
         val b = net.newLink()
         val noSave = object : GameStore {
             override fun load(): SaveData? = null
-            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) = Unit
+            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) = Unit
         }
         val host = GameViewModel(noSave, linkFactory = { a }, uiContext = Dispatchers.Unconfined)
         val guest = GameViewModel(noSave, linkFactory = { b }, uiContext = Dispatchers.Unconfined)

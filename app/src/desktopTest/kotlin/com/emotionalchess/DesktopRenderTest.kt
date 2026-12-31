@@ -5,6 +5,8 @@ import androidx.compose.ui.unit.Density
 import com.emotionalchess.engine.GameState
 import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Rules
+import com.emotionalchess.ui.Clock
+import com.emotionalchess.ui.Pace
 import com.emotionalchess.ui.App
 import com.emotionalchess.ui.AppColors
 import com.emotionalchess.ui.EmotionalChessTheme
@@ -27,9 +29,11 @@ class DesktopRenderTest {
     private fun vm(game: GameState?) = GameViewModel(
         object : GameStore {
             override fun load() = SaveData(game = game)
-            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) = Unit
+            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) = Unit
         },
         uiContext = Dispatchers.Unconfined,
+        // Another thread must not change the game while a picture is drawn.
+        clockRuns = false,
     )
 
     private fun shot(name: String, width: Int, height: Int, game: GameViewModel, prefs: UiPrefs = UiPrefs(theme = ThemeMode.LIGHT)) {
@@ -57,7 +61,19 @@ class DesktopRenderTest {
         return g
     }
 
-    @Test fun newGame() = shot("new-game", 1180, 820, vm(null))
+    @Test fun newGame() = shot("new-game", 1180, 1500, vm(null))
+
+    /** Ada thinks, and Grace has little time left. */
+    private fun timed() = vm(null).also {
+        it.newGame(Mode.STANDARD, "Ada", "Grace", pace = Pace.QUICK)
+        it.onSquareTapped(sq("e2")); it.onSquareTapped(sq("e4"))
+        it.tick(286_000)
+        it.onSquareTapped(sq("e7")); it.onSquareTapped(sq("e5"))
+    }
+
+    @Test fun timedGame() = shot("game-clock", 1180, 820, timed())
+
+    @Test fun timedGameOnAPhone() = shot("game-clock-phone", 412, 900, timed(), UiPrefs(theme = ThemeMode.DARK))
 
     @Test fun wideGame() = shot("game-wide", 1180, 820, vm(midGame()).also { it.onSquareTapped(sq("d5")) })
 

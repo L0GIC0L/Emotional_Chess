@@ -78,6 +78,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -164,11 +165,11 @@ fun App(vm: GameViewModel, look: LookModel, joinCode: String? = null) {
 
 @Composable
 fun NewGameScreen(
-    onStart: (Mode, String, String, Int) -> Unit,
+    onStart: (Mode, String, String, Int, Pace) -> Unit,
     onHost: (Mode, String, Int, Side?) -> Unit = { _, _, _, _ -> },
     onJoin: (String, String?) -> Unit = { _, _ -> },
-    /** Against the computer: the mode, the player's name and side, how well it plays, and hints. */
-    onStartAgainst: (Mode, String, Side?, Level, Int) -> Unit = { _, _, _, _, _ -> },
+    /** Against the computer: the mode, the player's name and side, how well it plays, hints, and the clock. */
+    onStartAgainst: (Mode, String, Side?, Level, Int, Pace) -> Unit = { _, _, _, _, _, _ -> },
     startWithTwoPhones: Boolean = false,
     startWithComputer: Boolean = false,
     twoPhonesAvailable: Boolean = true,
@@ -180,6 +181,7 @@ fun NewGameScreen(
     var white by rememberSaveable { mutableStateOf("") }
     var black by rememberSaveable { mutableStateOf("") }
     var hints by rememberSaveable { mutableIntStateOf(3) }
+    var pace by rememberSaveable { mutableStateOf(Pace.NONE) }
     var twoPhones by rememberSaveable { mutableStateOf(startWithTwoPhones || joinCode != null) }
     var computer by rememberSaveable { mutableStateOf(startWithComputer) }
     var level by rememberSaveable { mutableStateOf(Level.FAIR) }
@@ -278,6 +280,11 @@ fun NewGameScreen(
             }
             SectionLabel("Hints")
             HintChoice(hints) { hints = it }
+            if (computer || players) {
+                SectionLabel("Clock")
+                Choice(Pace.entries.map { it to it.label }, pace) { pace = it }
+                Text(pace.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+            }
             nearby.denied?.let { Text("⚠️ $it", color = MaterialTheme.colorScheme.error) }
         }
 
@@ -315,7 +322,7 @@ fun NewGameScreen(
                 }
             } else {
                 StartButton("Begin · ${mode.emoji} ${mode.title}") {
-                    if (computer) onStartAgainst(mode, myName.trim(), mySide, level, hints) else onStart(mode, white.trim(), black.trim(), hints)
+                    if (computer) onStartAgainst(mode, myName.trim(), mySide, level, hints, pace) else onStart(mode, white.trim(), black.trim(), hints, pace)
                 }
             }
             TextButton(onClick = { showRules = true }) {
@@ -558,11 +565,11 @@ fun GameScreen(vm: GameViewModel, game: GameState, onSettings: () -> Unit = {}) 
                 Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
                     board(Modifier.size(boardSize))
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PlayerBar(game, top)
+                        PlayerBar(vm, game, top)
                         StatusBanner(vm, game)
                         SelectionCard(vm, game)
                         MoveLog(game, Modifier.weight(1f))
-                        PlayerBar(game, top.other)
+                        PlayerBar(vm, game, top.other)
                     }
                 }
             } else {
@@ -572,9 +579,9 @@ fun GameScreen(vm: GameViewModel, game: GameState, onSettings: () -> Unit = {}) 
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PlayerBar(game, top, Modifier.widthIn(max = boardMax))
+                    PlayerBar(vm, game, top, Modifier.widthIn(max = boardMax))
                     board(Modifier.widthIn(max = boardMax).fillMaxWidth())
-                    PlayerBar(game, top.other, Modifier.widthIn(max = boardMax))
+                    PlayerBar(vm, game, top.other, Modifier.widthIn(max = boardMax))
                     StatusBanner(vm, game)
                     SelectionCard(vm, game)
                     MoveLog(game, Modifier.weight(1f))
@@ -650,7 +657,7 @@ private fun value(kind: Kind) = when (kind) {
 }
 
 @Composable
-private fun PlayerBar(game: GameState, side: Side, modifier: Modifier = Modifier) {
+private fun PlayerBar(vm: GameViewModel, game: GameState, side: Side, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val active = game.result == null && game.toMove == side
     val bg by animateColorAsState(if (active) scheme.primary.copy(alpha = 0.16f) else Color.Transparent, label = "bg")
@@ -668,27 +675,28 @@ private fun PlayerBar(game: GameState, side: Side, modifier: Modifier = Modifier
             .padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SideDot(side, 14.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            game.playerName(side) + if (game.result?.winner == side) "  👑" else "",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (game.mode == Mode.THREE_CHECK) {
-            Spacer(Modifier.width(6.dp))
-            Text("⚡${game.checksBy(side)}/3", style = MaterialTheme.typography.labelLarge, color = scheme.tertiary)
-        }
-        for (mood in listOf(Mood.PSYCHOPATH, Mood.GUILTY, Mood.DEVASTATED, Mood.INFECTED)) {
-            val n = game.board.count { it?.side == side && it.mood == mood }
-            if (n > 0) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            SideDot(side, 14.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                game.playerName(side) + if (game.result?.winner == side) "  👑" else "",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (game.mode == Mode.THREE_CHECK) {
                 Spacer(Modifier.width(6.dp))
-                Text("${moodEmoji(mood, game.mode)}$n", style = MaterialTheme.typography.labelLarge, color = moodInk(mood)!!)
+                Text("⚡${game.checksBy(side)}/3", style = MaterialTheme.typography.labelLarge, color = scheme.tertiary)
+            }
+            for (mood in listOf(Mood.PSYCHOPATH, Mood.GUILTY, Mood.DEVASTATED, Mood.INFECTED)) {
+                val n = game.board.count { it?.side == side && it.mood == mood }
+                if (n > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("${moodEmoji(mood, game.mode)}$n", style = MaterialTheme.typography.labelLarge, color = moodInk(mood)!!)
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
         if (taken.isNotEmpty()) {
             Row(
                 Modifier
@@ -711,6 +719,32 @@ private fun PlayerBar(game: GameState, side: Side, modifier: Modifier = Modifier
             Spacer(Modifier.width(6.dp))
             Text("+$material", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         }
+        if (vm.clock != null) ClockChip(vm, side, active)
+    }
+}
+
+/** The time [side] has left. A touch stops both clocks, and starts them again. */
+@Composable
+private fun ClockChip(vm: GameViewModel, side: Side, active: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    // Only a change of the text draws anything again, not every tenth of a second.
+    val text by remember(vm, side) { derivedStateOf { clockText(vm.clock?.left(side) ?: 0) } }
+    val tight by remember(vm, side) { derivedStateOf { (vm.clock?.left(side) ?: 0) < TIGHT } }
+    val runs = active && vm.clockTicking
+    val back = when { tight -> scheme.errorContainer; runs -> scheme.primary; else -> scheme.surfaceContainerHighest }
+    val ink = when { tight -> scheme.onErrorContainer; runs -> scheme.onPrimary; else -> scheme.onSurfaceVariant }
+    Spacer(Modifier.width(8.dp))
+    Row(
+        Modifier
+            .clip(corner(10.dp))
+            .background(back)
+            .clickable(onClickLabel = if (vm.clockPaused) "Start the clocks" else "Stop the clocks") { vm.pauseClock(!vm.clockPaused) }
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (vm.clockPaused && active) Text("⏸ ", color = ink)
+        // Figures of one width, so that nothing trembles.
+        Text(text, color = ink, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

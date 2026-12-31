@@ -31,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
@@ -60,11 +61,12 @@ data class SaveData(
     val history: List<Snapshot> = emptyList(),
     val flipped: Boolean = false,
     val link: LinkSave? = null,
+    val clock: Clock? = null,
 )
 
 interface GameStore {
     fun load(): SaveData?
-    fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?)
+    fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?)
 }
 
 /** Where a save lives: a file on Android and desktop, browser storage on the web. */
@@ -81,11 +83,11 @@ class JsonGameStore(private val storage: TextStorage) : GameStore {
 
     override fun load(): SaveData? = runCatching { json.decodeFromString<SaveData>(storage.read()!!) }.getOrNull()
 
-    override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) {
+    override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) {
         scope.launch {
             runCatching {
                 val history = if (game != null) History.compact(game, undo) else emptyList()
-                storage.write(json.encodeToString(SaveData.serializer(), SaveData(game, history = history, flipped = flipped, link = link)))
+                storage.write(json.encodeToString(SaveData.serializer(), SaveData(game, history = history, flipped = flipped, link = link, clock = clock)))
             }
         }
     }
@@ -152,6 +154,8 @@ class GameViewModel(
     private val resumeLinks: Boolean = linkStyle == LinkStyle.ONLINE,
     /** The least time the computer takes for a move. */
     private val rivalPauseMs: Long = 900,
+    /** Whether time passes by itself; tests let it pass with [tick]. */
+    private val clockRuns: Boolean = true,
 ) {
     /** Whether this platform can link two devices (Android, over Nearby). */
     val canLink: Boolean get() = linkFactory != null
@@ -189,6 +193,14 @@ class GameViewModel(
         private set
     private var rivalJob: Job? = null
 
+    /** The time both players have left, or null when they play without a clock, as two phones always do. */
+    var clock by mutableStateOf<Clock?>(null)
+        private set
+    /** Somebody stopped the clock, or the game was left and opened again. The next move starts it too. */
+    var clockPaused by mutableStateOf(false)
+        private set
+    private var clockJob: Job? = null
+
     /** Two-phone game, or null when both players share this phone. */
     var online by mutableStateOf<OnlineState?>(null)
         private set
@@ -208,6 +220,9 @@ class GameViewModel(
             undoStack = data.game?.let { g -> if (data.history.isNotEmpty()) History.expand(g, data.history) else data.undo }.orEmpty()
             canUndo = undoStack.isNotEmpty()
             flipped = data.flipped
+            clock = data.clock?.takeIf { data.game != null && data.game.result == null }
+            clockPaused = clock != null
+            startClock()
             data.link?.takeIf { resumeLinks }?.let(::resume)
             letRivalAct()
         }
@@ -248,19 +263,23 @@ class GameViewModel(
 
     // ----------------------------------------------------------- actions
 
-    fun newGame(mode: Mode, white: String, black: String, hints: Int = 3) = begin(Rules.newGame(mode, white, black, hints = hints))
+    fun newGame(mode: Mode, white: String, black: String, hints: Int = 3, pace: Pace = Pace.NONE) = begin(Rules.newGame(mode, white, black, hints = hints), pace)
 
     /** A game against the computer. [side] is the player's; null = at random. */
-    fun newGameAgainst(mode: Mode, name: String, side: Side?, level: Level, hints: Int = 3) {
+    fun newGameAgainst(mode: Mode, name: String, side: Side?, level: Level, hints: Int = 3, pace: Pace = Pace.NONE) {
         val mine = side ?: if (Random.nextBoolean()) Side.WHITE else Side.BLACK
         val me = name.ifBlank { "You" }
         begin(
             Rules.newGame(mode, if (mine == Side.WHITE) me else COMPUTER, if (mine == Side.BLACK) me else COMPUTER, hints = hints).copy(rival = Rival(mine.other, level)),
+            pace,
         )
     }
 
-    private fun begin(fresh: GameState) {
+    private fun begin(fresh: GameState, pace: Pace) {
         clearHint()
+        clock = Clock.of(pace)
+        clockPaused = false
+        startClock()
         rivalMove = null
         game = fresh
         undoStack = emptyList()
@@ -272,7 +291,48 @@ class GameViewModel(
         letRivalAct()
     }
 
+    // ----------------------------------------------------------- the clock
+
+    private fun startClock() {
+        clockJob?.cancel()
+        if (clock == null || !clockRuns) return
+        clockJob = hintScope.launch {
+            var last = TimeSource.Monotonic.markNow()
+            while (isActive) {
+                delay(100)
+                withContext(uiContext) {
+                    val now = TimeSource.Monotonic.markNow()
+                    tick((now - last).inWholeMilliseconds)
+                    last = now
+                }
+            }
+        }
+    }
+
+    /** Whether time passes for whoever is to move. It begins with the first move, and waits while a die is looked at. */
+    val clockTicking: Boolean get() = clock != null && !clockPaused && game?.result == null && undoStack.isNotEmpty() && rollReveal == null
+
+    /** [ms] have passed. */
+    internal fun tick(ms: Long) {
+        val c = clock ?: return
+        val g = game ?: return
+        if (!clockTicking) return
+        val before = c.left(g.toMove)
+        val left = before - ms
+        clock = c.with(g.toMove, left)
+        if (left <= 0) commit(Rules.outOfTime(g, g.toMove))
+        else if (before >= TIGHT && left < TIGHT && g.rival?.side != g.toMove) feedback = Feedback(++feedbackSeq, FeedbackKind.CHECK)
+    }
+
+    fun pauseClock(on: Boolean = true) {
+        if (clock == null || game?.result != null) return
+        clockPaused = on
+        persist()
+    }
+
     fun closeGame() {
+        clockJob?.cancel()
+        clock = null
         leaveOnline()
         clearHint()
         rivalJob?.cancel()
@@ -421,6 +481,8 @@ class GameViewModel(
             game = undoStack.last()
             undoStack = undoStack.dropLast(1)
         } while (game?.rivalToAct == true && undoStack.isNotEmpty())
+        // Time does not come back with a move. Only who ran out of it gets a minute, as there would be nothing to play on with.
+        clock = clock?.let { c -> game?.toMove?.let { if (c.left(it) == 0L) c.with(it, 60_000) else c } }
         rivalMove = null
         selected = game?.bonusSquare
         rollReveal = null
@@ -462,6 +524,9 @@ class GameViewModel(
         val before = game
         if (before?.rivalToAct == false) rivalMove = null
         before?.let { undoStack = (undoStack + it).takeLast(MAX_UNDO) }
+        // A roll, a perk or a second strike belongs to the same turn, and only the end of it brings extra time.
+        if (before != null && before.toMove != next.toMove && next.result == null) clock = clock?.let { it.with(before.toMove, it.left(before.toMove) + it.bonus) }
+        clockPaused = false
         game = next
         selected = next.bonusSquare
         showResult = true
@@ -484,6 +549,7 @@ class GameViewModel(
     fun hostGame(mode: Mode, myName: String, hints: Int, side: Side?) {
         val l = linkFactory?.invoke() ?: run { online = OnlineState(Role.HOST, LinkPhase.WAITING, myName, error = NO_LINK); return }
         leaveOnline()
+        clock = null
         val me = myName.ifBlank { "Host" }
         val mySide = side ?: if (Random.nextBoolean()) Side.WHITE else Side.BLACK
         hostedGame = Rules.newGame(
@@ -501,6 +567,7 @@ class GameViewModel(
     fun joinGame(myName: String, code: String? = null) {
         val l = linkFactory?.invoke() ?: run { online = OnlineState(Role.GUEST, LinkPhase.LOOKING, myName, error = NO_LINK); return }
         leaveOnline()
+        clock = null
         link = l
         online = OnlineState(Role.GUEST, LinkPhase.LOOKING, myName.ifBlank { "Guest" })
         l.join(online!!.myName, listener)
@@ -674,7 +741,7 @@ class GameViewModel(
 
     private fun persist() {
         canUndo = undoStack.isNotEmpty() && online == null
-        store.save(game, undoStack, flipped, linkSave())
+        store.save(game, undoStack, flipped, linkSave(), clock)
     }
 
     private fun linkSave(): LinkSave? {

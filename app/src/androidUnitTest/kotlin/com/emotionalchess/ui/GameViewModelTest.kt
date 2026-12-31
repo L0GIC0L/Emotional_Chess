@@ -1,10 +1,13 @@
 package com.emotionalchess.ui
 
 import com.emotionalchess.engine.Engine
+import com.emotionalchess.engine.GameResult
 import com.emotionalchess.engine.GameState
+import com.emotionalchess.engine.Kind
 import com.emotionalchess.engine.Level
 import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Mood
+import com.emotionalchess.engine.Piece
 import com.emotionalchess.engine.Rival
 import com.emotionalchess.engine.Rules
 import com.emotionalchess.engine.Side
@@ -24,8 +27,8 @@ class GameViewModelTest {
 
     private class MemoryStore(var data: SaveData? = null) : GameStore {
         override fun load() = data
-        override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?) {
-            data = SaveData(game, undo = undo, flipped = flipped, link = link)
+        override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) {
+            data = SaveData(game, undo = undo, flipped = flipped, link = link, clock = clock)
         }
     }
 
@@ -248,5 +251,72 @@ class GameViewModelTest {
         val random = kotlin.random.Random(5)
         val seen = (1..12).map { Engine.choose(g, Level.GENTLE, 400, random)!!.text }.toSet()
         assertTrue("$seen", seen.size > 1)
+    }
+
+    // ----------------------------------------------------------- the clock
+
+    private fun timed(store: GameStore = MemoryStore()) = GameViewModel(store, uiContext = Dispatchers.Unconfined, clockRuns = false)
+    private fun GameViewModel.go(from: String, to: String) = tap(from, to)
+
+    @Test
+    fun `the clock begins with the first move and pays for each`() {
+        val vm = timed()
+        vm.newGame(Mode.STANDARD, "Ada", "Grace", pace = Pace.BLITZ)
+        vm.tick(60_000)
+        assertEquals("setting up takes no time", 180_000L, vm.clock!!.white)
+        vm.go("e2", "e4")
+        assertEquals("a move brings two seconds", 182_000L, vm.clock!!.white)
+        vm.tick(5_000)
+        assertEquals(175_000L, vm.clock!!.black); assertEquals(182_000L, vm.clock!!.white)
+        vm.pauseClock()
+        vm.tick(5_000)
+        assertEquals(175_000L, vm.clock!!.black)
+        vm.go("e7", "e5")
+        assertEquals("a move starts it again", false, vm.clockPaused)
+        assertEquals(177_000L, vm.clock!!.black)
+    }
+
+    @Test
+    fun `whoever has no time left loses, and undo gives a minute`() {
+        val vm = timed()
+        vm.newGame(Mode.STANDARD, "Ada", "Grace", pace = Pace.BLITZ)
+        vm.go("e2", "e4")
+        vm.tick(170_001)
+        assertEquals("tight", FeedbackKind.CHECK, vm.feedback!!.kind)
+        vm.tick(20_000)
+        assertEquals(GameResult(Side.WHITE, "Black ran out of time"), vm.game!!.result)
+        assertEquals(0L, vm.clock!!.black)
+        vm.tick(1_000)
+        assertEquals("nothing goes on after the end", 0L, vm.clock!!.black)
+        vm.undo()
+        assertNull(vm.game!!.result)
+        assertEquals(60_000L, vm.clock!!.black)
+    }
+
+    @Test
+    fun `a bare king does not win on time`() {
+        val board = MutableList<Piece?>(64) { null }
+        board[sq("e1")] = Piece(Side.WHITE, Kind.KING)
+        board[sq("e8")] = Piece(Side.BLACK, Kind.KING)
+        board[sq("a8")] = Piece(Side.BLACK, Kind.ROOK)
+        val g = GameState(Mode.STANDARD, board = board)
+        assertNull(Rules.outOfTime(g, Side.BLACK).result!!.winner)
+        assertEquals(Side.BLACK, Rules.outOfTime(g, Side.WHITE).result!!.winner)
+    }
+
+    @Test
+    fun `an app that comes back has the clock, stopped`() {
+        val store = MemoryStore()
+        timed(store).apply { newGame(Mode.STANDARD, "", "", pace = Pace.RAPID); go("e2", "e4"); tick(4_000); pauseClock() }
+        val back = timed(store)
+        assertEquals(596_000L, back.clock!!.black)
+        assertTrue(back.clockPaused)
+        back.closeGame()
+        assertNull(back.clock)
+    }
+
+    @Test
+    fun `clocks are read easily`() {
+        assertEquals(listOf("10:00", "1:01", "0:20", "0:09.3", "0:00.1", "0:00.0"), listOf(600_000L, 60_001, 20_000, 9_300, 1, 0).map(::clockText))
     }
 }
