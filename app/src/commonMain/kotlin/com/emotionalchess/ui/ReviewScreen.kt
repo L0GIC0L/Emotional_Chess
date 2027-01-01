@@ -62,7 +62,7 @@ private fun Record.length(): String = ((moves + 1) / 2).let { "$it move" + if (i
 
 /** The last games on the start screen: three of them, and the rest when asked for. */
 @Composable
-internal fun LastGames(games: List<Record>, onOpen: (Record) -> Unit) {
+internal fun LastGames(games: List<Record>, onOpen: (Record) -> Unit, onNumbers: (() -> Unit)?) {
     var all by rememberSaveable { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val shown = if (all) games else games.take(3)
@@ -82,7 +82,10 @@ internal fun LastGames(games: List<Record>, onOpen: (Record) -> Unit) {
             }
         }
     }
-    if (games.size > 3) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${games.size}") }
+    Row {
+        if (games.size > 3) TextButton(onClick = { all = !all }) { Text(if (all) "Show fewer" else "Show all ${games.size}") }
+        if (onNumbers != null) TextButton(onClick = onNumbers) { Text("Who won how often") }
+    }
 }
 
 /** An ended game, position by position. Nothing on the board can be moved here. */

@@ -1,5 +1,11 @@
 package com.emotionalchess
 
+import com.emotionalchess.engine.Rival
+import com.emotionalchess.engine.Level
+import com.emotionalchess.record.Tally
+import com.emotionalchess.record.Score
+import com.emotionalchess.record.Numbers
+import com.emotionalchess.record.Book
 import com.emotionalchess.engine.Kind
 import com.emotionalchess.engine.Mode
 import com.emotionalchess.engine.Move
@@ -97,6 +103,7 @@ class RecordTest {
         assertEquals("from the beginning", 0, again.review!!.at)
         again.forget(again.games.single())
         assertTrue(again.games.isEmpty()); assertNull(again.review)
+        assertEquals("a deleted game stays counted", 1, again.scores.size)
     }
 
     /** Taken back and ended another way: one game, and not two. */
@@ -106,10 +113,10 @@ class RecordTest {
         vm.newGame(Mode.STANDARD, "Ann", "Ben")
         vm.play(scholar)
         vm.undo()
-        assertTrue(vm.games.isEmpty()); assertFalse(vm.canLookBack)
+        assertTrue(vm.games.isEmpty()); assertFalse(vm.canLookBack); assertTrue(vm.scores.isEmpty())
         vm.play("c4f7")
         vm.resign(Side.BLACK)
-        assertEquals("Black resigned", vm.games.single().result?.reason)
+        assertEquals("Black resigned", vm.games.single().result?.reason); assertEquals(Side.WHITE, vm.scores.single().winner)
         assertEquals("c4", vm.games.single().actions.filterIsInstance<NetAction.Play>().last().move.from.let(Rules::squareName))
         assertTrue(vm.games.single().leadsTo(vm.game!!))
     }
@@ -134,7 +141,7 @@ class RecordTest {
         val vm = vm()
         vm.newGame(Mode.STANDARD, "Ann", "Ben")
         vm.play("e2e4"); vm.resign(Side.BLACK)
-        assertTrue(vm.games.isEmpty()); assertFalse(vm.canLookBack)
+        assertTrue(vm.games.isEmpty()); assertFalse(vm.canLookBack); assertTrue(vm.scores.isEmpty())
     }
 
     /** A game that an older version began has no record of its first moves. */
@@ -193,5 +200,38 @@ class RecordTest {
         vm.play("e2e4 d7d5 e4d5"); vm.roll(1); vm.dismissRoll(); vm.resign(Side.WHITE)
         val text = Pgn.share(vm.games.single())
         assertTrue(text, text.contains("Rolled 1") && text.endsWith("Ben wins. White resigned"))
+    }
+
+    /** What 2.6 wrote has games and no numbers. */
+    @Test
+    fun gamesFromBeforeAreCounted() {
+        val first = vm()
+        first.newGame(Mode.STANDARD, "Ann", "Ben")
+        first.play(scholar)
+        val old = Memory()
+        old.text = kotlinx.serialization.json.Json.encodeToString(Book.serializer(), Book(games = first.games))
+        val vm = vm(Memory(), old)
+        assertEquals(first.scores, vm.scores)
+        assertEquals(1, vm.scores.single().fallen)
+        vm.clearScores()
+        until { old.text?.contains("\"scores\":[]") == true }
+        assertTrue("cleared is not the same as never counted", vm(Memory(), old).scores.isEmpty())
+    }
+
+    @Test
+    fun numbersAddUp() {
+        val sharp = Rival(Side.BLACK, Level.SHARP)
+        val n = Numbers(listOf(
+            Score(Mode.EMOTIONAL, "Ann", "Ben", Side.WHITE, 7, 1, fallen = 5, despaired = 2, absolved = 1, rolls = listOf(2, 0, 0, 0, 0, 1)),
+            Score(Mode.STANDARD, "Ben", "Ann", Side.WHITE, 40, 2),
+            Score(Mode.STANDARD, "Ann", "Computer", null, 20, 3, rival = sharp),
+            Score(Mode.STANDARD, "Ann", "Ann", Side.BLACK, 30, 4),
+        ))
+        assertEquals(listOf(Tally("Ann", 1, 1, 1), Tally("Ben", 1, 0, 1), Tally("Computer, sharp", 0, 1, 0)), n.players)
+        assertEquals(Tally("White", 2, 1, 1), n.white)
+        assertEquals(listOf(Mode.STANDARD to 3, Mode.EMOTIONAL to 1), n.modes)
+        assertEquals(12, n.averageMoves)
+        assertEquals(listOf(2, 0, 0, 0, 0, 1), n.rolls); assertEquals(listOf(5, 2, 1), listOf(n.fallen, n.despaired, n.absolved))
+        assertEquals(1, n.of(Mode.EMOTIONAL).games); assertTrue(n.of(Mode.STANDARD).rolls.isEmpty())
     }
 }

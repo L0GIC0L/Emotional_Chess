@@ -14,10 +14,10 @@ and it needs no account and no server of its own.
   Share a game as text (PGN for the plain modes).
 - **2.6, a sharper computer.** It remembers positions it has seen, looks past dice and perks, has a better sense of king
   safety and pawns, and begins plain chess out of a small book.
+- **2.7, a page of numbers.** Who won how often, in which mode, and how many pieces despaired.
 
 ## Next
 
-- **2.7, a page of numbers.** Who won how often, in which mode, and how many pieces despaired.
 - **2.8, puzzles from the feelings.** Win in two with a devastated queen, checked by the app's own rules.
 - **2.9, any position.** Set up the pieces and their moods by hand, and play or ask for a hint from there.
 
