@@ -359,19 +359,41 @@ object Rules {
         return true
     }
 
-    private fun movesFrom(s: GameState, from: Int): List<Move> {
+    /**
+     * What makes most moves legal at a glance: the king is not in check, and no line runs from it through the piece that
+     * moves. Null where that does not say enough, as with explosions, or while the king is in check.
+     */
+    private fun quietKing(s: GameState): Int? {
+        if (!s.mode.hasCheck || s.mode == Mode.ATOMIC || s.mode == Mode.RACING_KINGS) return null
+        val king = kingSquare(s.board, s.toMove) ?: return null
+        return if (isAttacked(s.board, king, s.toMove.other, s.mode)) null else king
+    }
+
+    private fun aligned(a: Int, b: Int): Boolean {
+        val df = file(a) - file(b)
+        val dr = rank(a) - rank(b)
+        return df == 0 || dr == 0 || df == dr || df == -dr
+    }
+
+    private fun movesFrom(s: GameState, from: Int, king: Int? = null, sharp: Boolean = false): List<Move> {
         if (s.result != null || s.pendingRoll != null || s.pendingPerk != null) return emptyList()
         val p = s.board[from] ?: return emptyList()
         if (p.side != s.toMove) return emptyList()
         if (s.bonusSquare != null && s.bonusSquare != from) return emptyList()
-        return pseudoMoves(s, from).filter { isLegal(s, p.side, it) }
+        val moves = if (sharp) pseudoMoves(s, from).filter { isCapture(s, it) || it.promotion == Kind.QUEEN } else pseudoMoves(s, from)
+        // En passant takes two pieces off one line at once.
+        if (king != null && from != king && !aligned(from, king)) return moves.filter { !it.enPassant || isLegal(s, p.side, it) }
+        return moves.filter { isLegal(s, p.side, it) }
     }
 
     fun isCapture(s: GameState, m: Move): Boolean =
         m.enPassant || s.board[m.to]?.let { it.side != s.board[m.from]?.side } == true
 
-    fun allLegalMoves(s: GameState): List<Move> {
-        val all = (0 until 64).flatMap { movesFrom(s, it) }
+    /** All legal moves, or only those that take something or make a queen. */
+    fun allLegalMoves(s: GameState, sharp: Boolean = false): List<Move> {
+        val king = if (s.result != null || s.pendingRoll != null || s.pendingPerk != null) null else quietKing(s)
+        val all = ArrayList<Move>(48)
+        for (from in 0 until 64) if (s.board[from]?.side == s.toMove) all.addAll(movesFrom(s, from, king, sharp))
         if (s.mode == Mode.ANTICHESS) {
             val captures = all.filter { isCapture(s, it) }
             if (captures.isNotEmpty()) return captures
@@ -418,7 +440,7 @@ object Rules {
         val captured = applied.captured
         val wasBonus = s.bonusSquare != null
         val log = s.log.toMutableList()
-        log += describe(s, m, p, captured, wasBonus, applied.struck)
+        if (!fast) log += describe(s, m, p, captured, wasBonus, applied.struck)
         val absolutions = s.absolutions.toMutableList()
 
         val isDoublePush = p.kind == Kind.PAWN && abs(rank(m.to) - rank(m.from)) == 2 && file(m.to) == file(m.from)
@@ -430,7 +452,7 @@ object Rules {
             halfmoveClock = if (p.kind == Kind.PAWN || captured != null || applied.struck) 0 else s.halfmoveClock + 1,
             fallen = s.fallen + applied.casualties.map { Fallen(it.side, it.kind) },
         )
-        if (applied.struck) log += "   🛡️ The shield shattered – the attacker stays put"
+        if (applied.struck && !fast) log += "   🛡️ The shield shattered – the attacker stays put"
 
         // Classic remorse: a bishop that moves forgives remorseful friends around it.
         if (s.mode == Mode.CLASSIC && p.kind == Kind.BISHOP) {
@@ -438,7 +460,7 @@ object Rules {
                 val f = board[n] ?: continue
                 if (f.side == p.side && f.mood == Mood.GUILTY) {
                     board[n] = f.copy(mood = Mood.CALM)
-                    log += "   ✝️ ${f.name} on ${squareName(n)} is forgiven"
+                    if (!fast) log += "   ✝️ ${f.name} on ${squareName(n)} is forgiven"
                     absolutions += Absolution(f.side, f.kind)
                 }
             }
@@ -451,12 +473,12 @@ object Rules {
                 if (q.mood != Mood.CALM || q.kind == Kind.BISHOP) continue
                 // The countdown of a piece infected on its owner's own turn starts next turn.
                 board[n] = q.copy(mood = Mood.INFECTED, countdown = INCUBATION_TURNS, fresh = q.side == p.side)
-                log += "   🦠 ${q.name} on ${squareName(n)} caught the plague"
+                if (!fast) log += "   🦠 ${q.name} on ${squareName(n)} caught the plague"
             }
         }
 
         if (s.mode == Mode.ATOMIC && captured != null) {
-            log += "   💥 " + applied.casualties.joinToString { it.name } + " exploded"
+            if (!fast) log += "   💥 " + applied.casualties.joinToString { it.name } + " exploded"
             if (kingSquare(board, p.side.other) == null) {
                 val reason = "${p.side.other.label}'s king exploded"
                 return next.copy(board = board, log = log + reason, absolutions = absolutions, result = GameResult(p.side, reason))
@@ -465,7 +487,7 @@ object Rules {
 
         if (captured != null && s.mode != Mode.ATOMIC) {
             if (captured.kind == Kind.KING && s.mode != Mode.ANTICHESS) {
-                log += "   ☠️ The psychopath captured the king!"
+                if (!fast) log += "   ☠️ The psychopath captured the king!"
                 return next.copy(
                     board = board, log = log, absolutions = absolutions,
                     result = GameResult(p.side, "${p.side.label}'s psychopath captured the king"),
@@ -475,11 +497,11 @@ object Rules {
             when (s.mode) {
                 Mode.CLASSIC -> {
                     board[m.to] = mover.copy(mood = Mood.GUILTY)
-                    log += "   ${mover.name} is now remorseful"
+                    if (!fast) log += "   ${mover.name} is now remorseful"
                 }
                 Mode.EMOTIONAL -> when {
                     mover.mood == Mood.CALM -> {
-                        log += "   🎲 ${mover.name} must roll the die"
+                        if (!fast) log += "   🎲 ${mover.name} must roll the die"
                         return next.copy(board = board, log = log, absolutions = absolutions, pendingRoll = m.to)
                     }
                     mover.mood == Mood.PSYCHOPATH && !wasBonus -> {
@@ -491,12 +513,12 @@ object Rules {
                 }
                 Mode.PLAGUE -> if (mover.mood == Mood.CALM && mover.kind != Kind.BISHOP) {
                     board[m.to] = mover.copy(mood = Mood.INFECTED, countdown = INCUBATION_TURNS, fresh = true)
-                    log += "   🦠 ${mover.name} caught the plague from its victim"
+                    if (!fast) log += "   🦠 ${mover.name} caught the plague from its victim"
                 }
                 Mode.ROGUELIKE -> if (mover.kind != Kind.KING) {
                     val offer = perkOptions(mover).shuffled(Random(s.seed xor (s.log.size * 7919L) xor m.to.toLong())).take(3)
                     if (offer.isNotEmpty()) {
-                        log += "   ⭐ ${mover.name} levels up!"
+                        if (!fast) log += "   ⭐ ${mover.name} levels up!"
                         return next.copy(board = board, log = log, absolutions = absolutions, pendingPerk = m.to, perkOffer = offer)
                     }
                 }
@@ -618,7 +640,7 @@ object Rules {
             removed = true
             fallen += Fallen(p.side, p.kind, despair = true)
             val plague = p.mood == Mood.INFECTED
-            log += if (plague) "   ☠️ ${p.name} on ${squareName(i)} succumbed to the plague"
+            if (!fast) log += if (plague) "   ☠️ ${p.name} on ${squareName(i)} succumbed to the plague"
             else "   💧 ${p.name} on ${squareName(i)} was overcome by despair and left the board"
             if (p.kind == Kind.KING) loss = if (plague) "${mover.label}'s king succumbed to the plague" else "${mover.label}'s king was overcome by despair"
         }
@@ -634,13 +656,14 @@ object Rules {
         if (s.mode == Mode.THREE_CHECK && inCheck(next)) {
             next = if (mover == Side.WHITE) next.copy(whiteChecks = next.whiteChecks + 1) else next.copy(blackChecks = next.blackChecks + 1)
         }
-        next = next.copy(positions = next.positions + positionKey(next))
+        if (!fast) next = next.copy(positions = next.positions + positionKey(next))
         return evaluate(next, fast)
     }
 
     /**
-     * Results after a turn. With [fast] (used by the hint search), running out of moves is not
-     * checked here; the search sees that by itself.
+     * Results after a turn. With [fast] (used by the search, which plays thousands of turns that nobody
+     * reads about), nothing is written into the log, and neither running out of moves nor a repeated
+     * position is checked here; the search sees to that by itself.
      */
     private fun evaluate(s: GameState, fast: Boolean): GameState {
         val result = modeResult(s) ?: run {
@@ -653,7 +676,7 @@ object Rules {
             } else null
         } ?: when {
             s.halfmoveClock >= 100 -> GameResult(null, "Draw by the 50-move rule")
-            s.positions.count { it == s.positions.last() } >= 3 -> GameResult(null, "Draw by threefold repetition")
+            !fast && s.positions.count { it == s.positions.last() } >= 3 -> GameResult(null, "Draw by threefold repetition")
             s.mode != Mode.ANTICHESS && s.mode != Mode.RACING_KINGS &&
                 s.board.filterNotNull().all { it.kind == Kind.KING && !it.dying } -> GameResult(null, "Draw – only the kings remain")
             else -> null
@@ -690,7 +713,7 @@ object Rules {
         }
     }
 
-    private fun positionKey(s: GameState): String = buildString {
+    internal fun positionKey(s: GameState): String = buildString {
         for (p in s.board) {
             if (p == null) { append('.'); continue }
             append(p.side.ordinal).append(p.kind.ordinal).append(p.mood.ordinal).append(p.countdown)

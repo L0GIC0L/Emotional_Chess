@@ -1,0 +1,5 @@
+- The computer plays much better: it looks further ahead in the same time, remembers what it has seen, and minds king safety and pawns
+- With dice, perks and extra moves it now thinks about what comes after them
+- It no longer goes round in circles when it is ahead
+- In plain chess, fair and sharp begin with moves out of a small book, so not every game starts alike
+- Hints are better in the same way

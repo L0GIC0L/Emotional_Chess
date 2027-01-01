@@ -105,7 +105,7 @@ data class GameResult(val winner: Side?, val reason: String)
 enum class Level(val label: String, val about: String, val depth: Int, val slack: Int) {
     GENTLE("Gentle", "Sees one move ahead and is often careless.", 1, 140),
     FAIR("Fair", "Sees your answer coming, and slips now and then.", 2, 40),
-    SHARP("Sharp", "Takes its time and always makes the best move it finds.", 8, 0),
+    SHARP("Sharp", "Takes its time and always makes the best move it finds.", 40, 0),
 }
 
 @Serializable
