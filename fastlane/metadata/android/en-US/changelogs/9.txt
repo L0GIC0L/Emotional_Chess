@@ -1,0 +1,2 @@
+- New page of numbers: who won how often, as White or Black and in which mode, how many pieces despaired or were forgiven, and what the die showed
+- It counts the last 1,000 games, and begins with those the app still has

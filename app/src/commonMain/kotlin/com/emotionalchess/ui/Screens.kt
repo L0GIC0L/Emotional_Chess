@@ -122,6 +122,7 @@ import com.emotionalchess.ui.settings.SettingsScreen
 @Composable
 fun App(vm: GameViewModel, look: LookModel, joinCode: String? = null) {
     var settings by rememberSaveable { mutableStateOf(false) }
+    var numbers by rememberSaveable { mutableStateOf(false) }
     val motion = LocalMotion.current
     val screens = rememberSaveableStateHolder()
     val game = vm.game
@@ -133,6 +134,7 @@ fun App(vm: GameViewModel, look: LookModel, joinCode: String? = null) {
             vm.review != null -> 3
             vm.game != null -> 2
             vm.online != null -> 1
+            numbers -> 5
             else -> 0
         }
         AnimatedContent(
@@ -152,13 +154,14 @@ fun App(vm: GameViewModel, look: LookModel, joinCode: String? = null) {
             screens.SaveableStateProvider(which) {
                 when {
                     which == 4 -> SettingsScreen(look.prefs, look::change) { settings = false }
+                    which == 5 -> NumbersScreen(vm) { numbers = false }
                     which == 3 -> vm.review?.let { ReviewScreen(vm, it) }
                     which == 2 && game != null -> GameScreen(vm, game, onSettings = { settings = true })
                     which == 1 && vm.online != null -> LobbyScreen(vm)
                     which == 0 -> NewGameScreen(
                         onStart = vm::newGame, onStartAgainst = vm::newGameAgainst, onHost = vm::hostGame, onJoin = vm::joinGame,
                         twoPhonesAvailable = vm.canLink, joinCode = joinCode, onSettings = { settings = true },
-                        games = vm.games, onLookBack = vm::lookBack,
+                        games = vm.games, onLookBack = vm::lookBack, onNumbers = if (vm.scores.isEmpty()) null else ({ numbers = true }),
                     )
                 }
             }
@@ -183,6 +186,7 @@ fun NewGameScreen(
     onSettings: () -> Unit = {},
     /** Games that ended, the newest first. */
     games: List<Record> = emptyList(),
+    onNumbers: (() -> Unit)? = null,
     onLookBack: (Record) -> Unit = {},
 ) {
     var mode by rememberSaveable { mutableStateOf(Mode.STANDARD) }
@@ -293,7 +297,7 @@ fun NewGameScreen(
                 Choice(Pace.entries.map { it to it.label }, pace) { pace = it }
                 Text(pace.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
             }
-            if (games.isNotEmpty()) LastGames(games, onLookBack)
+            if (games.isNotEmpty() || onNumbers != null) LastGames(games, onLookBack, onNumbers)
             nearby.denied?.let { Text("⚠️ $it", color = MaterialTheme.colorScheme.error) }
         }
 

@@ -1,5 +1,13 @@
 package com.emotionalchess
 
+import com.emotionalchess.engine.Level
+import com.emotionalchess.engine.Rival
+import com.emotionalchess.record.Book
+import com.emotionalchess.record.GameBook
+import com.emotionalchess.record.Score
+import com.emotionalchess.ui.LookModel
+import com.emotionalchess.ui.NumbersScreen
+import com.emotionalchess.ui.TextStorage
 import androidx.compose.runtime.Composable
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.CoroutineContext
@@ -60,9 +68,9 @@ class DesktopRenderTest {
         fun close() = scene.close()
     }
 
-    private fun shot(name: String, width: Int, height: Int, game: GameViewModel, prefs: UiPrefs = UiPrefs(theme = ThemeMode.LIGHT)) {
+    private fun shot(name: String, width: Int, height: Int, game: GameViewModel, prefs: UiPrefs = UiPrefs(theme = ThemeMode.LIGHT), content: @androidx.compose.runtime.Composable (LookModel) -> Unit = { App(game, it) }) {
         val look = testLook(prefs)
-        val scene = Stage(width, height) { EmotionalChessTheme(look.prefs) { App(game, look) } }
+        val scene = Stage(width, height) { EmotionalChessTheme(look.prefs) { content(look) } }
         // A few frames so animations and fonts settle.
         var image = scene.render(0)
         for (t in 1..20) image = scene.render(t * 50_000_000L)
@@ -141,4 +149,28 @@ class DesktopRenderTest {
     @Test fun lookingBackWide() = shot("review-wide", 1180, 820, ended().also { it.lookBack(); it.lookAt(5) }, UiPrefs(theme = ThemeMode.DARK))
 
     @Test fun lastGames() = shot("last-games", 1180, 1700, ended().also { it.closeGame() })
+
+    /** A year of games between friends and against the computer. */
+    private fun counted(): GameViewModel {
+        val random = kotlin.random.Random(5)
+        val scores = List(64) { i ->
+            val computer = i % 4 == 0
+            val mode = listOf(Mode.EMOTIONAL, Mode.STANDARD, Mode.EMOTIONAL, Mode.PLAGUE, Mode.ATOMIC)[random.nextInt(5)]
+            Score(
+                mode, "Ada", if (computer) "Computer" else listOf("Grace", "Linus")[random.nextInt(2)], listOf(Side.WHITE, Side.BLACK, Side.WHITE, null)[random.nextInt(4)],
+                random.nextInt(20, 120), i + 1L, if (computer) Rival(Side.BLACK, Level.FAIR) else null, random.nextInt(4, 24), if (mode == Mode.EMOTIONAL) random.nextInt(4) else 0, random.nextInt(3),
+                if (mode == Mode.EMOTIONAL) List(6) { random.nextInt(4) } else emptyList(),
+            )
+        }
+        val text = kotlinx.serialization.json.Json.encodeToString(Book.serializer(), Book(scores = scores))
+        val storage = object : TextStorage { override fun read() = text; override fun write(text: String) = Unit }
+        return GameViewModel(object : GameStore {
+            override fun load(): SaveData? = null
+            override fun save(game: GameState?, undo: List<GameState>, flipped: Boolean, link: LinkSave?, clock: Clock?) = Unit
+        }, book = GameBook(storage))
+    }
+
+    @Test fun numbers() = counted().let { vm -> shot("numbers", 412, 1500, vm) { NumbersScreen(vm) {} } }
+
+    @Test fun numbersDark() = counted().let { vm -> shot("numbers-dark", 1180, 1400, vm, UiPrefs(theme = ThemeMode.DARK)) { NumbersScreen(vm) {} } }
 }

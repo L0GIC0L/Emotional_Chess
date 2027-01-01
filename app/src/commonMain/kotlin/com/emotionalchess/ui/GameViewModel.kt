@@ -27,6 +27,7 @@ import com.emotionalchess.net.Protocol
 import com.emotionalchess.record.Book
 import com.emotionalchess.record.GameBook
 import com.emotionalchess.record.Record
+import com.emotionalchess.record.Score
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -217,6 +218,9 @@ class GameViewModel(
     /** The last games that ended, the newest first. */
     var games by mutableStateOf<List<Record>>(emptyList())
         private set
+    /** The numbers of every game that ended, the newest first. */
+    var scores by mutableStateOf<List<Score>>(emptyList())
+        private set
     var review by mutableStateOf<Review?>(null)
         private set
 
@@ -236,6 +240,8 @@ class GameViewModel(
     init {
         val kept = book.load()
         games = kept.games
+        // Before 2.7 nothing was counted, so the games that are still there are counted now.
+        scores = kept.scores ?: games.mapNotNull { runCatching { Score.of(it, it.positions().last()) }.getOrNull() }
         store.load()?.let { data ->
             game = data.game
             record = data.game?.let { g -> kept.current?.takeIf { it.leadsTo(g) } ?: Record.of(g) }
@@ -507,6 +513,7 @@ class GameViewModel(
         do {
             // It is not over after all.
             games = games.filter { it != record }
+            record?.ended?.takeIf { it > 0 }?.let { ended -> scores = scores.filter { it.ended != ended } }
             record = record?.let { if (it.moves == 0) null else it.undone() } ?: Record.of(undoStack.last())
             game = undoStack.last()
             undoStack = undoStack.dropLast(1)
@@ -582,7 +589,14 @@ class GameViewModel(
         val done = record?.copy(result = end.result, ended = kotlin.time.Clock.System.now().toEpochMilliseconds()) ?: return
         record = done
         // Nobody wants to look back at a game that was given up before it began.
-        if (done.moves >= 2) games = (listOf(done) + games).take(GameBook.MOST_GAMES)
+        if (done.moves < 2) return
+        games = (listOf(done) + games).take(GameBook.MOST_GAMES)
+        scores = (listOf(Score.of(done, end)) + scores).take(GameBook.MOST_SCORES)
+    }
+
+    fun clearScores() {
+        scores = emptyList()
+        book.save(Book(record, games, scores))
     }
 
     /** Whether there is something of this game to look back at. */
@@ -603,7 +617,7 @@ class GameViewModel(
     fun forget(which: Record) {
         games = games.filter { it != which }
         review = null
-        book.save(Book(record, games))
+        book.save(Book(record, games, scores))
     }
 
     // ----------------------------------------------------------- two phones
@@ -808,7 +822,7 @@ class GameViewModel(
     private fun persist() {
         canUndo = undoStack.isNotEmpty() && online == null
         store.save(game, undoStack, flipped, linkSave(), clock)
-        book.save(Book(record, games))
+        book.save(Book(record, games, scores))
     }
 
     private fun linkSave(): LinkSave? {
